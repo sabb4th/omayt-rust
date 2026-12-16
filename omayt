@@ -3043,6 +3043,19 @@ def _save_stream_cache_entry(cache_key: str, entry: dict[str, Any]) -> None:
         save_json_file(STREAM_CACHE_FILE, cleaned)
 
 
+def _prefer_portuguese_audio(fmt: str) -> str:
+    """Try Portuguese audio (including pt-BR/pt-PT), then existing defaults."""
+    if APP_LANG != "pt":
+        return fmt
+    preferred = []
+    for alternative in fmt.split("/"):
+        if "bestaudio" in alternative:
+            preferred.append(alternative.replace("bestaudio", "bestaudio[language^=pt]"))
+        elif alternative.startswith("best[") or alternative == "best":
+            preferred.append(alternative.replace("best", "best[language^=pt]", 1))
+    return "/".join([*preferred, fmt])
+
+
 def _extract_stream_info_inprocess(
     url: str,
     mode: str,
@@ -3061,7 +3074,7 @@ def _extract_stream_info_inprocess(
         else "bestvideo[height<=?1080][vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/best"
     )
     opts: dict[str, Any] = {
-        "format": fmt,
+        "format": _prefer_portuguese_audio(fmt),
         "format_sort": ["vcodec:h264,vp9"],
         "quiet": True,
         "no_warnings": True,
@@ -3150,7 +3163,7 @@ def resolve_stream_urls(url: str, mode: str = "window") -> dict[str, Any] | None
     """Resolves and caches direct stream URLs for fast mpv startup."""
     if os.environ.get("OMAYT_DISABLE_DIRECT_RESOLVE"):
         return None
-    cache_key = f"{mode}:{url}"
+    cache_key = f"audio-{APP_LANG}:{mode}:{url}"
     cached = _load_stream_cache_entry(cache_key)
     if cached:
         return cached
@@ -3168,7 +3181,7 @@ def prefetch_stream_async(url: str, mode: str = "window") -> None:
     """Prefetches and caches a stream URL in a background daemon thread."""
     if not url or os.environ.get("OMAYT_DISABLE_DIRECT_RESOLVE"):
         return
-    cache_key = f"{mode}:{url}"
+    cache_key = f"audio-{APP_LANG}:{mode}:{url}"
     if _load_stream_cache_entry(cache_key) is not None:
         return
     with _STREAM_CACHE_LOCK:
@@ -3228,10 +3241,10 @@ def _build_mpv_remote_cmd(url: str, title: str, mode: str) -> tuple[list[str], b
         f"--force-media-title={title}",
     ]
     if mode == "audio":
-        cmd.extend(["--no-video", "--ytdl-format=bestaudio/best", url])
+        cmd.extend(["--no-video", f"--ytdl-format={_prefer_portuguese_audio('bestaudio/best')}", url])
     else:
         no_av1_1080 = "bestvideo[height<=?1080][vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/best"
-        cmd.extend(["--hwdec=vaapi,vaapi-copy", f"--ytdl-format={no_av1_1080}", url])
+        cmd.extend(["--hwdec=vaapi,vaapi-copy", f"--ytdl-format={_prefer_portuguese_audio(no_av1_1080)}", url])
     return (cmd, False)
 
 
@@ -3370,12 +3383,14 @@ def download_video(video_id: str) -> None:
     ]
     if choice == "2":
         cmd.extend([
+            "-f", _prefer_portuguese_audio("bestaudio/best"),
             "-x", "--audio-format", "mp3", "--audio-quality", "0",
             "--parse-metadata", "%(album,channel,uploader)s:%(meta_album)s",
             "--parse-metadata", "%(album_artist,artist,channel,uploader)s:%(meta_album_artist)s",
         ])
     elif choice == "3":
         cmd.extend([
+            "-f", _prefer_portuguese_audio("bestaudio/best"),
             "-x", "--audio-format", "m4a", "--audio-quality", "0",
             "--parse-metadata", "%(album,channel,uploader)s:%(meta_album)s",
             "--parse-metadata", "%(album_artist,artist,channel,uploader)s:%(meta_album_artist)s",
@@ -3383,7 +3398,7 @@ def download_video(video_id: str) -> None:
     else:
         cmd.extend([
             "-S", "vcodec:h264,vp9,acodec:aac,m4a",
-            "-f", "bestvideo[height<=?1080][vcodec!^=av01]+bestaudio[acodec!^=opus]/bestvideo[height<=?1080][vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/best",
+            "-f", _prefer_portuguese_audio("bestvideo[height<=?1080][vcodec!^=av01]+bestaudio[acodec!^=opus]/bestvideo[height<=?1080][vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/best"),
             "--merge-output-format", "mp4",
         ])
 

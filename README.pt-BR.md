@@ -119,3 +119,5 @@ omayt --fix-ytdlp                      # aplica otimizações globais no yt-dlp 
 ## 📄 Licença
 
 [MIT](./LICENSE)
+
+Ao selecionar **Português (Brasil)** nas configurações de idioma do Omayt, a reprodução e os downloads priorizam a faixa de áudio em português (incluindo pt-BR e pt-PT) disponibilizada pelo YouTube. Quando ela não existe, usam o áudio padrão disponível. Isso não traduz vídeos nem restringe os resultados da busca a canais em português.
