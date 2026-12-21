@@ -14,8 +14,7 @@ pub(super) fn frame(lines: &[String], (cols, rows): (usize, usize)) -> String {
     let top = offset.min(rows.saturating_sub(lines.len() + 1));
     let mut frame = String::from("\x1b[?2026h\x1b[H");
     if top > 0 {
-        frame.push_str("\r\n");
-        frame.push_str(&"\x1b[K\r\n".repeat(top - 1));
+        frame.push_str(&"\x1b[K\r\n".repeat(top));
     }
     // Keep the highlighted choice in view, even in a very short pane.
     let focus = lines

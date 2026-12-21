@@ -327,6 +327,7 @@ mod tests {
                 assert!(output.lines().count() <= rows);
                 assert!(output.lines().all(|line| visible_len(line) <= 64));
                 assert!(output.starts_with("\x1b[?2026h\x1b[H"));
+                assert!(!output.starts_with("\x1b[?2026h\x1b[H\r\n"));
                 assert!(output.ends_with("\x1b[J\x1b[?2026l"));
             }
         }
