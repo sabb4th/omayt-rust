@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Omayt
+Comment=YouTube client for the terminal
+Comment[pt_BR]=Cliente do YouTube para o terminal
+Comment[fr]=Client YouTube pour le terminal
+Exec=/usr/bin/omayt
+Icon=omayt
+Terminal=true
+Categories=AudioVideo;Video;Player;

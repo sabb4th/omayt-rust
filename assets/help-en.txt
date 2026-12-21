@@ -1,0 +1,31 @@
+󰗃 omayt v1.7.0 (Rust) — Omarchy YouTube TUI (Interactive Menu + HD Sixel + VA-API + Cava)
+
+USAGE:
+  omayt                        Opens the interactive omayt Main Menu
+  omayt --lang en|fr|pt        Runs omayt in the selected interface language (English, French, Portuguese)
+  omayt --no-menu / -t         Skips the start menu and opens the TUI directly (fzf)
+  omayt <query>                Searches YouTube directly and opens the TUI with HD thumbnails
+  omayt <channel>/ [term]      Lists videos from a specific channel (e.g. omayt raimundo/)
+  omayt -H / --history         Opens the TUI directly in the watched video History
+  omayt -b / --library         Opens the Downloads Library directly (local videos & music)
+  omayt -F / --filter views    Filter by date, views or duration
+  omayt -v / --version         Show version
+  omayt -m / --menu            Open the main menu
+  omayt --fix-ytdlp            Applies the fixes (-tv_samsung, no AV1 and VA-API) system-wide
+  omayt -h / --help            Shows this help
+
+SHORTCUTS IN THE TUI:
+  Enter                        Watch video in mpv with VA-API acceleration (or Cava in Music Mode)
+  Ctrl+S                       Search YouTube for the text typed in the top bar (30 results)
+  Alt+F  (or Ctrl+O)           Choose a YouTube search filter (date, views, duration, live)
+  Alt+M  (or Ctrl+E)           Load 30 more results for the current search (30 at a time)
+  Alt+A                        Listen to audio only with an animated CAVA SPECTRUM VISUALIZER!
+  Alt+W                        Force opening in the MPV window (useful in Music Mode)
+  Alt+D                        Download video (MP4) or audio (MP3/M4A) with cover art & metadata to ~/Videos/omayt
+  Alt+L                        Copy the video link to the clipboard (wl-copy)
+  Ctrl+B                       Open the Downloads Library (local videos & music)
+  Ctrl+H                       View watched video History
+  Ctrl+F                       Toggle local list filter
+  Esc / Ctrl+C                 Back to the Main Menu (or quit)
+
+  OMAYT_LANG=en|fr|pt picks the interface language (defaults to Omarchy language, then system locale, then English; also settable in [7] Settings).

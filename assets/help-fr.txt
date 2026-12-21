@@ -1,0 +1,31 @@
+󰗃 omayt v1.7.0 (Rust) — Omarchy YouTube TUI (Menu interactif + Sixel HD + VA-API + Cava)
+
+UTILISATION :
+  omayt                        Ouvre le menu principal interactif d’omayt
+  omayt --lang en|fr|pt        Lance omayt dans la langue choisie (anglais, français, portugais)
+  omayt --no-menu / -t         Ignore le menu de démarrage et ouvre directement la TUI (fzf)
+  omayt <query>                Cherche directement sur YouTube et ouvre la TUI avec vignettes HD
+  omayt <chaîne>/ [terme]      Liste les vidéos d’une chaîne précise (ex. omayt raimundo/)
+  omayt -H / --history         Ouvre directement la TUI dans l’historique des vidéos vues
+  omayt -b / --library         Ouvre directement la bibliothèque de téléchargements (vidéos & musiques)
+  omayt -F / --filter views    Filtrer par date, nombre de vues ou durée
+  omayt -v / --version         Afficher la version
+  omayt -m / --menu            Ouvrir le menu principal
+  omayt --fix-ytdlp            Applique les correctifs (-tv_samsung, pas d’AV1 et VA-API) au système
+  omayt -h / --help            Affiche cette aide
+
+RACCOURCIS DANS LA TUI :
+  Entrée                       Regarder la vidéo dans mpv avec l’accélération VA-API (ou Cava en mode musique)
+  Ctrl+S                       Rechercher sur YouTube le texte saisi dans la barre du haut (30 résultats)
+  Alt+F  (ou Ctrl+O)           Choisir un filtre de recherche YouTube (date, vues, durée, direct)
+  Alt+M  (ou Ctrl+E)           Charger 30 résultats de plus pour la recherche en cours (30 par 30)
+  Alt+A                        Écouter l’audio seul avec un VISUALISEUR DE SPECTRE CAVA animé !
+  Alt+W                        Forcer l’ouverture dans la fenêtre MPV (utile en mode musique)
+  Alt+D                        Télécharger vidéo (MP4) ou audio (MP3/M4A) avec jaquette & tags dans ~/Videos/omayt
+  Alt+L                        Copier le lien de la vidéo dans le presse-papiers (wl-copy)
+  Ctrl+B                       Ouvrir la bibliothèque de téléchargements (vidéos & musiques)
+  Ctrl+H                       Voir l’historique des vidéos vues
+  Ctrl+F                       Activer/désactiver le filtre local
+  Échap / Ctrl+C               Retour au menu principal (ou quitter)
+
+  OMAYT_LANG=en|fr|pt choisit la langue de l’interface (suit la langue d’Omarchy, puis la locale système, puis l’anglais ; aussi réglable dans [7] Paramètres).

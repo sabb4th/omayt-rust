@@ -1,0 +1,31 @@
+󰗃 omayt v1.7.0 (Rust) — Omarchy YouTube TUI (Menu interativo + Sixel HD + VA-API + Cava)
+
+USO:
+  omayt                        Abre o menu principal interativo do omayt
+  omayt --lang en|fr|pt        Executa o omayt no idioma escolhido (inglês, francês, português)
+  omayt --no-menu / -t         Pula o menu inicial e abre a TUI direto (fzf)
+  omayt <query>                Busca no YouTube direto e abre a TUI com miniaturas HD
+  omayt <canal>/ [termo]       Lista vídeos de um canal específico (ex.: omayt raimundo/)
+  omayt -H / --history         Abre a TUI direto no histórico de vídeos assistidos
+  omayt -b / --library         Abre direto a Biblioteca de downloads (vídeos e músicas)
+  omayt -F / --filter views    Filtra a busca por data, visualizações ou duração
+  omayt -v / --version         Mostra a versão
+  omayt -m / --menu            Abre o menu principal
+  omayt --fix-ytdlp            Aplica as correções (-tv_samsung, sem AV1 e VA-API) no sistema
+  omayt -h / --help            Mostra esta ajuda
+
+ATALHOS NA TUI:
+  Enter                        Assistir ao vídeo no mpv com aceleração VA-API (ou Cava no modo música)
+  Ctrl+S                       Buscar no YouTube o texto digitado na barra superior (30 resultados)
+  Alt+F  (ou Ctrl+O)           Escolher um filtro de pesquisa do YouTube (data, views, duração, ao vivo)
+  Alt+M  (ou Ctrl+E)           Carregar mais 30 resultados para a busca atual (30 por vez)
+  Alt+A                        Ouvir só o áudio com um VISUALIZADOR DE ESPECTRO CAVA animado!
+  Alt+W                        Forçar a abertura na janela do MPV (útil no modo música)
+  Alt+D                        Baixar vídeo (MP4) ou áudio (MP3/M4A) com capa e metadados em ~/Videos/omayt
+  Alt+L                        Copiar o link do vídeo para a área de transferência (wl-copy)
+  Ctrl+B                       Abrir a Biblioteca de downloads (vídeos e músicas)
+  Ctrl+H                       Ver o histórico de vídeos assistidos
+  Ctrl+F                       Ativar/desativar o filtro local
+  Esc / Ctrl+C                 Voltar ao menu principal (ou sair)
+
+  OMAYT_LANG=en|fr|pt escolhe o idioma da interface (segue o idioma do Omarchy, depois a locale do sistema e inglês; também ajustável em [7] Ajustes).

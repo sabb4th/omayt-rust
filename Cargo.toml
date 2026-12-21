@@ -1,0 +1,11 @@
+[package]
+name = "omayt"
+version = "1.7.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+description = "YouTube terminal client for Omarchy Linux"
+
+[profile.release]
+lto = "thin"
+strip = true
