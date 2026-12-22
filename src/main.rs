@@ -49,7 +49,8 @@ fn run() -> io::Result<i32> {
         }
         "-h" | "--help" => {
             print!(
-                "{}",
+                "{} {}",
+                app.theme.icons.brand,
                 app.tr(
                     include_str!("../assets/help-en.txt"),
                     include_str!("../assets/help-fr.txt"),

@@ -1,4 +1,6 @@
-󰗃 omayt v1.8.0 (Rust) — Omarchy YouTube TUI (Menu interativo + Sixel HD + VA-API + Cava)
+omayt v1.8.0 (Rust) — Omarchy YouTube TUI (Menu interativo + Sixel HD + VA-API + Cava)
+
+  Ícones do menu (7 → i)       Alterna entre Nerd Fonts e Emoji
 
 USO:
   omayt                        Abre o menu principal interativo do omayt

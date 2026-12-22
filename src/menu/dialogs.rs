@@ -2,7 +2,7 @@ use super::card::{shortcuts, Badge, Card};
 use super::{modal, Action};
 use crate::config::{load, App};
 use crate::terminal::{clean, clip, visible_len, Screen, RESET};
-use crate::youtube::{self, labels, FILTERS, FILTER_ICONS};
+use crate::youtube::{self, labels, FILTERS};
 use std::io::{self, IsTerminal};
 use std::process::Command;
 
@@ -37,13 +37,13 @@ fn filter_lines(app: &App, cols: usize, current: usize, selected: usize) -> Vec<
     let mut card = Card::new(theme, cols, 52, 66, "magenta");
     let title = app.tr("Search Filter", "Filtre de recherche", "Filtro de pesquisa");
     card.title(
-        &format!("󰈲 {title}"),
+        &format!("{} {title}", theme.icons.filter),
         app.tr("Esc: Cancel", "Échap : annuler", "Esc: cancelar"),
     );
     for (i, label) in labels(app).iter().enumerate() {
         card.choice(
             i,
-            FILTER_ICONS[i],
+            theme.icons.filters[i],
             "accent",
             label,
             Badge::Filter(i == current),
@@ -115,17 +115,23 @@ impl Search {
         let green = theme.bold_fg("green");
         let muted = theme.fg("muted");
         let txt = theme.fg("light_foreground");
-        let title = if self.music {
-            app.tr(
-                "󰎆 Search Music (Cava Mode)",
-                "󰎆 Chercher de la musique (mode Cava)",
-                "󰎆 Buscar música (modo Cava)",
+        let (icon, title) = if self.music {
+            (
+                theme.icons.music,
+                app.tr(
+                    "Search Music (Cava Mode)",
+                    "Chercher de la musique (mode Cava)",
+                    "Buscar música (modo Cava)",
+                ),
             )
         } else {
-            app.tr(
-                " Search YouTube",
-                " Rechercher sur YouTube",
-                " Buscar no YouTube",
+            (
+                theme.icons.search,
+                app.tr(
+                    "Search YouTube",
+                    "Rechercher sur YouTube",
+                    "Buscar no YouTube",
+                ),
             )
         };
         let mut card = Card::new(
@@ -136,7 +142,10 @@ impl Search {
             if self.music { "magenta" } else { "cyan" },
         );
         card.selection = theme.blend_bg("lighter_background", "accent", 0.16);
-        card.title(title, app.tr("Esc: Back", "Échap : retour", "Esc: voltar"));
+        card.title(
+            &format!("{icon} {title}"),
+            app.tr("Esc: Back", "Échap : retour", "Esc: voltar"),
+        );
         card.line("");
         card.input(
             &self.query,
@@ -151,8 +160,9 @@ impl Search {
         let filter = app.tr("Filter:", "Filtre :", "Filtro:");
         let color = if self.filter == 0 { &txt } else { &magenta };
         card.line(&format!(
-            " {magenta}󰈲 {filter}{RESET} {color}{} {}{RESET}  {muted}[Tab / Alt+F]{RESET}",
-            FILTER_ICONS[self.filter],
+            " {magenta}{} {filter}{RESET} {color}{} {}{RESET}  {muted}[Tab / Alt+F]{RESET}",
+            theme.icons.filter,
+            theme.icons.filters[self.filter],
             labels(app)[self.filter]
         ));
         let tip = clip(
@@ -163,7 +173,10 @@ impl Search {
             ),
             card.inner.saturating_sub(4),
         );
-        card.line(&format!(" {green}󰠃{RESET} {muted}{tip}{RESET}"));
+        card.line(&format!(
+            " {green}{}{RESET} {muted}{tip}{RESET}",
+            theme.icons.channel
+        ));
         if !self.recent.is_empty() {
             card.divider();
             let recent = app.tr("Recent Searches", "Recherches récentes", "Buscas recentes");
@@ -172,7 +185,10 @@ impl Search {
                 "(↓ pour sélectionner)",
                 "(use ↓ para selecionar)",
             );
-            card.line(&format!("{accent}󰋚 {recent}{RESET} {muted}{down}{RESET}"));
+            card.line(&format!(
+                "{accent}{} {recent}{RESET} {muted}{down}{RESET}",
+                theme.icons.history
+            ));
             for (i, q) in self.recent.iter().enumerate() {
                 let q = clip(q, card.inner.saturating_sub(8));
                 if i + 1 == self.cursor {
@@ -292,7 +308,7 @@ impl Link {
             "Reproduzir link / URL direta",
         );
         card.title(
-            &format!("󰌷 {title}"),
+            &format!("{} {title}", theme.icons.link),
             app.tr("Esc: Back", "Échap : retour", "Esc: voltar"),
         );
         card.line("");
@@ -333,7 +349,7 @@ impl Link {
         ));
         let modes = [
             (
-                "󰕧",
+                theme.icons.video,
                 "accent",
                 app.tr(
                     "MPV Window (Wayland • VA-API)",
@@ -342,7 +358,7 @@ impl Link {
                 ),
             ),
             (
-                "󰎆",
+                theme.icons.music,
                 "magenta",
                 app.tr(
                     "Audio Only + Cava Visualizer",
@@ -351,7 +367,7 @@ impl Link {
                 ),
             ),
             (
-                "󰇚",
+                theme.icons.downloads,
                 "yellow",
                 app.tr(
                     "Download Video (MP4) or Audio (MP3/M4A)",
@@ -454,6 +470,7 @@ mod tests {
     #[test]
     fn filters_mark_current_and_highlight_cursor_separately() {
         let mut app = App::new();
+        app.theme.icons = &crate::terminal::icons::NERD;
         app.lang = "pt";
         let lines = filter_lines(&app, 100, 1, 9);
         assert!(clean(&lines[2]).contains("Hoje"));

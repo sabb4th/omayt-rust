@@ -1,5 +1,5 @@
 use crate::json::Value;
-use crate::terminal::{clean, Theme};
+use crate::terminal::{clean, icons, Theme};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -243,11 +243,11 @@ fn lang_env(var: &str) -> Option<&'static str> {
     language(&env::var(var).ok()?)
 }
 
-fn detect_language(base: &Path) -> (&'static str, &'static str) {
+fn detect_language(base: &Path, settings: &Value) -> (&'static str, &'static str) {
     if let Some(lang) = lang_env("OMAYT_LANG") {
         return (lang, "env");
     }
-    if let Some(lang) = language(load(&base.join("omayt/settings.json"))["lang"].text()) {
+    if let Some(lang) = language(settings["lang"].text()) {
         return (lang, "settings");
     }
     let lang_file = path_var("OMARCHY_LANGUAGE_FILE", base.join("omarchy/language"));
@@ -287,7 +287,10 @@ impl App {
         let home = path_var("HOME", PathBuf::from("."));
         let base = path_var("XDG_CONFIG_HOME", home.join(".config"));
         let state = path_var("XDG_STATE_HOME", home.join(".local/state"));
-        let (lang, lang_source) = detect_language(&base);
+        let settings = load(&base.join("omayt/settings.json"));
+        let (lang, lang_source) = detect_language(&base, &settings);
+        let mut theme = Theme::load(&state.join("omarchy/current"));
+        theme.icons = icons::from_id(settings["icons"].text());
         let downloads = path_var("OMAYT_DOWNLOAD_DIR", home.join("Videos/omayt"));
         let downloads = match downloads.strip_prefix("~") {
             Ok(suffix) => home.join(suffix),
@@ -301,7 +304,7 @@ impl App {
             lang_source,
             global_config: base,
             streams: Default::default(),
-            theme: Theme::load(&state.join("omarchy/current")),
+            theme,
         }
     }
 
@@ -328,11 +331,22 @@ impl App {
         }
     }
 
-    pub fn set_language(&mut self, lang: &'static str) -> io::Result<()> {
+    fn set_preference(&self, key: &str, value: &str) -> io::Result<()> {
         let path = self.config.join("settings.json");
         let mut settings = load(&path);
-        settings.set("lang", lang);
-        save(&path, &settings)?;
+        settings.set(key, value);
+        save(&path, &settings)
+    }
+
+    pub fn toggle_icons(&mut self) -> io::Result<()> {
+        let next = self.theme.icons.next();
+        self.set_preference("icons", next.id)?;
+        self.theme.icons = next;
+        Ok(())
+    }
+
+    pub fn set_language(&mut self, lang: &'static str) -> io::Result<()> {
+        self.set_preference("lang", lang)?;
         (self.lang, self.lang_source) =
             lang_env("OMAYT_LANG").map_or((lang, "settings"), |value| (value, "env"));
         Ok(())

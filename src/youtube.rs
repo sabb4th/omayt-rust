@@ -13,7 +13,6 @@ const VIDEOS_DB_MAX: usize = 2000;
 pub const FILTERS: [&str; 10] = [
     "all", "today", "week", "month", "year", "views", "short", "medium", "long", "live",
 ];
-pub const FILTER_ICONS: [&str; 10] = ["󰍉", "󰃭", "󰃮", "󰃯", "󰃰", "󰈈", "󰔟", "󰥔", "󰦖", "󰑋"];
 const SP: [&str; 10] = [
     "",
     "EgIIAg%3D%3D",

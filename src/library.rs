@@ -1,7 +1,7 @@
 use crate::config::{load, save, App};
 use crate::json::Value;
 use crate::preview::Pane;
-use crate::terminal::{check, clean, clip, copy, input, pause, Picker, RESET};
+use crate::terminal::{check, clean, clip, copy, input, pause, visible_len, Picker, RESET};
 use crate::{explorer, media, player, preview, youtube};
 use std::cmp::Reverse;
 use std::fs;
@@ -79,13 +79,14 @@ pub fn show(app: &App, key: &str) {
     } = &pane;
     if matches!(key, "" | "__EMPTY__") {
         println!(
-            "\n {accent}󰇚 {}{RESET}\n {sep}\n\n {muted}{}{RESET}",
+            "\n {accent}{downloads_icon} {}{RESET}\n {sep}\n\n {muted}{}{RESET}",
             library_title(app),
             app.tr(
                 "Use Alt+T to switch between All / Videos / Music.",
                 "Utilisez Alt+T pour basculer entre Tout / Vidéos / Musique.",
                 "Use Alt+T para alternar entre Todos / Vídeos / Músicas."
-            )
+            ),
+            downloads_icon = app.theme.icons.downloads
         );
         return;
     }
@@ -123,9 +124,17 @@ pub fn show(app: &App, key: &str) {
     pane.title(title);
     let audio = item["media_type"].text() == "audio";
     let (color, icon, kind) = if audio {
-        (magenta, "󰎆", app.tr("Music", "Musique", "Música"))
+        (
+            magenta,
+            app.theme.icons.music,
+            app.tr("Music", "Musique", "Música"),
+        )
     } else {
-        (cyan, "󰕧", app.tr("Video", "Vidéo", "Vídeo"))
+        (
+            cyan,
+            app.theme.icons.video,
+            app.tr("Video", "Vidéo", "Vídeo"),
+        )
     };
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("MEDIA");
     let mut tech = vec![clean(ext).to_ascii_uppercase()];
@@ -150,37 +159,43 @@ pub fn show(app: &App, key: &str) {
     );
     let width = pane.cols.saturating_sub(20).max(16);
     println!(
-        " {accent}󰠃 {}{RESET} {green}{}{RESET}",
+        " {accent}{channel_icon} {}{RESET} {green}{}{RESET}",
         app.tr("Artist/Channel:", "Artiste/Chaîne :", "Artista/Canal:"),
-        clip(&artist(item), width)
+        clip(&artist(item), width),
+        channel_icon = app.theme.icons.channel
     );
     if !item["album"].text().is_empty() {
         println!(
-            " {accent}󰀥 {}{RESET} {text}{}{RESET}",
+            " {accent}{album_icon} {}{RESET} {text}{}{RESET}",
             app.tr("Album         :", "Album          :", "Álbum         :"),
-            clip(item["album"].text(), width)
+            clip(item["album"].text(), width),
+            album_icon = app.theme.icons.album
         );
     }
     println!(
-        " {accent}󰥔 {}{RESET} {yellow}{}{RESET}   {accent}󰋊 {}{RESET} {text}{}{RESET}",
+        " {accent}{time_icon} {}{RESET} {yellow}{}{RESET}   {accent}{size_icon} {}{RESET} {text}{}{RESET}",
         app.tr("Runtime:", "Durée :", "Duração:"),
         duration(item),
         app.tr("Size:", "Taille :", "Tamanho:"),
-        bytes(item["size"].num())
+        bytes(item["size"].num()),
+        time_icon = app.theme.icons.time,
+        size_icon = app.theme.icons.size,
     );
     let chapters = item["chapters_count"].num();
     let suffix = if chapters > 0 {
         format!(
-            "   {accent}󰷐 {}{RESET} {text}{chapters}{RESET}",
-            app.tr("Chapters:", "Chapitres :", "Capítulos:")
+            "   {accent}{chapters_icon} {}{RESET} {text}{chapters}{RESET}",
+            app.tr("Chapters:", "Chapitres :", "Capítulos:"),
+            chapters_icon = app.theme.icons.chapters
         )
     } else {
         String::new()
     };
     println!(
-        " {accent}󰃭 {}{RESET} {text}{}{RESET}{suffix}",
+        " {accent}{date_icon} {}{RESET} {text}{}{RESET}{suffix}",
         app.tr("Date   :", "Date  :", "Data   :"),
-        date(app, item)
+        date(app, item),
+        date_icon = app.theme.icons.date
     );
     let cover = if item["has_cover"].yes() {
         let (w, h) = (item["cover_w"].num(), item["cover_h"].num());
@@ -189,23 +204,32 @@ pub fn show(app: &App, key: &str) {
         } else {
             String::new()
         };
-        format!("{green}󰋩 {} ✓{dims}", app.tr("Cover", "Jaquette", "Capa"))
+        format!(
+            "{green}{cover_icon} {} ✓{dims}",
+            app.tr("Cover", "Jaquette", "Capa"),
+            cover_icon = app.theme.icons.cover
+        )
     } else {
         format!(
-            "{muted}󰋩 {}",
+            "{muted}{cover_icon} {}",
             app.tr(
                 "No cover (Alt+R)",
                 "Sans jaquette (Alt+R)",
                 "Sem capa (Alt+R)"
-            )
+            ),
+            cover_icon = app.theme.icons.cover
         )
     };
     let tags = if item["has_tags"].yes() {
-        format!("{green}󰓹 Tags ✓")
+        format!(
+            "{green}{tags_icon} Tags ✓",
+            tags_icon = app.theme.icons.tags
+        )
     } else {
         format!(
-            "{muted}󰓹 {}",
-            app.tr("No tags (Alt+R)", "Sans tags (Alt+R)", "Sem tags (Alt+R)")
+            "{muted}{tags_icon} {}",
+            app.tr("No tags (Alt+R)", "Sans tags (Alt+R)", "Sem tags (Alt+R)"),
+            tags_icon = app.theme.icons.tags
         )
     };
     println!(" {cover}{RESET}   {tags}{RESET}");
@@ -213,16 +237,18 @@ pub fn show(app: &App, key: &str) {
     let width = pane.cols.saturating_sub(14).max(16);
     if !item["url"].text().is_empty() {
         println!(
-            " {accent}󰌷 {}{RESET} {muted}{}{RESET}",
+            " {accent}{link_icon} {}{RESET} {muted}{}{RESET}",
             app.tr("Source :", "Source :", "Fonte  :"),
-            clip(item["url"].text(), width)
+            clip(item["url"].text(), width),
+            link_icon = app.theme.icons.link
         );
     }
     let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
     println!(
-        " {accent}󰈔 {}{RESET} {muted}{}{RESET}\n {sep}",
+        " {accent}{file_icon} {}{RESET} {muted}{}{RESET}\n {sep}",
         app.tr("File   :", "Fichier:", "Arquivo:"),
-        clip(file, width)
+        clip(file, width),
+        file_icon = app.theme.icons.file
     );
     println!(" {yellow}[Enter]{RESET} {}  {magenta}[Alt+A]{RESET} Cava  {cyan}[Alt+W]{RESET} MPV  {green}[Alt+R]{RESET} {}  {yellow}[Alt+E]{RESET} {}",
         app.tr("Play", "Lire", "Tocar"), app.tr("Metadata", "Métadonnées", "Metadados"), app.tr("Edit", "Éditer", "Editar"));
@@ -252,23 +278,31 @@ fn rows(app: &App, items: &[Value]) -> io::Result<String> {
     let yellow = app.theme.bold_fg("yellow");
     let green = app.theme.bold_fg("green");
     let text = app.theme.fg("light_foreground");
+    let channel_icon = app.theme.icons.channel;
+    let with_cover = format!("{green}{}", app.theme.icons.cover);
+    let pad = " ".repeat(visible_len(app.theme.icons.cover).saturating_sub(1));
+    let without_cover = format!("{muted}·{pad}");
     for (i, item) in items.iter().enumerate() {
         let n = i + 1;
         let key = format!("L{n:04}");
         let audio = item["media_type"].text() == "audio";
-        let symbol = if audio { "󰎆" } else { "󰕧" };
+        let symbol = if audio {
+            app.theme.icons.music
+        } else {
+            app.theme.icons.video
+        };
         let color = app.theme.bold_fg(if audio { "magenta" } else { "cyan" });
         let cover = if item["has_cover"].yes() {
-            format!("{green}󰋩")
+            &with_cover
         } else {
-            format!("{muted}·")
+            &without_cover
         };
         let dur = duration(item);
         let title = clean(&item["title"].text().replace(['\t', '\n'], " "));
         let artist = artist(item);
         let size = bytes(item["size"].num());
         rows.push_str(&format!(
-            "{key}\t{muted}{n:02}.{RESET} {color}{symbol}{RESET} {cover}{RESET} {yellow}[{dur:>5}]{RESET} {fg}{title}{RESET}  {text}󰠃 {artist}{RESET} {muted}{size:>8}{RESET}\n"
+            "{key}\t{muted}{n:02}.{RESET} {color}{symbol}{RESET} {cover}{RESET} {yellow}[{dur:>5}]{RESET} {fg}{title}{RESET}  {text}{channel_icon} {artist}{RESET} {muted}{size:>8}{RESET}\n"
         ));
         index.set(&key, item.clone());
     }
@@ -352,9 +386,10 @@ fn empty(app: &App) -> io::Result<bool> {
     let yellow = app.theme.bold_fg("yellow");
     let muted = app.theme.fg("muted");
     println!(
-        "\n  {blue}󰇚 {} • omayt{RESET}\n  {muted}{}{RESET}\n",
+        "\n  {blue}{downloads_icon} {} • omayt{RESET}\n  {muted}{}{RESET}\n",
         library_title(app),
-        clean(&app.downloads.to_string_lossy())
+        clean(&app.downloads.to_string_lossy()),
+        downloads_icon = app.theme.icons.downloads
     );
     println!("  {yellow}{}{RESET}\n  {muted}{}{RESET}\n",
         app.tr("Your library is empty.", "Votre bibliothèque est vide.", "Sua biblioteca está vazia."),
@@ -442,10 +477,11 @@ fn browse(app: &App, from_menu: bool) -> io::Result<()> {
             .collect::<Vec<_>>()
             .join(" · ");
         let label = format!(
-            "󰇚 {} [{tab_labels} • {} • {}]",
+            "{downloads_icon} {} [{tab_labels} • {} • {}]",
             app.tr("Downloads Library", "Bibliothèque", "Biblioteca"),
             sorts[order],
-            bytes(total)
+            bytes(total),
+            downloads_icon = app.theme.icons.downloads
         );
         let esc = if from_menu {
             "Menu"
@@ -453,10 +489,11 @@ fn browse(app: &App, from_menu: bool) -> io::Result<()> {
             app.tr("Quit", "Quitter", "Sair")
         };
         let header = format!(
-            "Enter:{} │ Alt-A:󰎆 Cava │ Alt-W:MPV │ Alt-P:{} │ Alt-T:{} │ Alt-S:{} │ Alt-R:{} │ Alt-E:{} │ Alt-D:{} │ Esc:{esc}",
+            "Enter:{} │ Alt-A:{music_icon} Cava │ Alt-W:MPV │ Alt-P:{} │ Alt-T:{} │ Alt-S:{} │ Alt-R:{} │ Alt-E:{} │ Alt-D:{} │ Esc:{esc}",
             app.tr("Play", "Lire", "Tocar"), app.tr("Play All", "Tout lire", "Tocar tudo"),
             app.tr("Tab", "Onglet", "Aba"), sorts[order], app.tr("Fix Meta", "Métas", "Metadados"),
-            app.tr("Edit", "Éditer", "Editar"), app.tr("Del", "Sup.", "Exc.")
+            app.tr("Edit", "Éditer", "Editar"), app.tr("Del", "Sup.", "Exc."),
+            music_icon = app.theme.icons.music,
         );
         let picker = Picker {
             label: &label,

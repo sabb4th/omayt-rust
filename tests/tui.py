@@ -18,6 +18,9 @@ ANSI = re.compile(rb"\x1b\[[0-9;:?]*[ -/]*[@-~]")
 
 
 def prepare(home):
+    settings = home / ".config/omayt/settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"lang": "fr", "custom": True}))
     music = home / "Videos/omayt"
     music.mkdir(parents=True)
     tone = music / "Estéreo.wav"
@@ -91,15 +94,27 @@ def exercise(home, tty):
     termios.tcsetwinsize(tty, (24, 80))
     expect("omayt v")
     termios.tcsetwinsize(tty, (12, 32))
-    expect("[3] Histórico")
+    expect("[3] 󰋚  Histórico")
     send("G")
-    expect("┃ ❯ [0] Sair")
+    expect("┃ ❯ [0] 󰗼  Sair")
+    send("7")
+    expect("[i] Ícones  Nerd Fonts")
+    send("i")
+    expect("[i] Ícones  Emoji")
+    send("q")
+    expect("[7] 🔧 Ajustes")
+    settings = home / ".config/omayt/settings.json"
+    assert json.loads(settings.read_text())["icons"] == "emoji"
+    # A separate process must load the same style, even with OMAYT_LANG set.
+    env = dict(HOME=str(home), PATH=f"{home}/bin:/usr/bin:/bin", OMAYT_LANG="pt")
+    assert subprocess.check_output([BIN, "--help"], env=env, text=True).startswith("📺 omayt")
+    assert "🔍" in subprocess.check_output([BIN, "--internal-search"], env=env, text=True)
     termios.tcsetwinsize(tty, (32, 160))
     expect("██████╗")
     send("4")
-    expect("Buscar música (modo Cava)")
+    expect("🎵 Buscar música (modo Cava)")
     send("café\x1bf")
-    expect("Filtro de pesquisa")
+    expect("🔎 Filtro de pesquisa")
     send("5")
     expect("Mais vistos")
     send("\r")
@@ -164,8 +179,11 @@ def exercise(home, tty):
     expect("Menu principal")
     send("7")
     expect("Armazenamento local")
+    send("i")
+    expect("[i] Ícones  Nerd Fonts")
     send("q")
-    expect("Menu principal")
+    expect("󰕧 Menu principal")
+    assert json.loads(settings.read_text()) == {"lang": "fr", "custom": True, "icons": "nerd"}
     assert json.loads((home / ".cache/omayt/state.json").read_text()) == state
     send("q")
     assert json.loads((home / ".config/omayt/watch_history.json").read_text())[0]["id"] == "01234567890"

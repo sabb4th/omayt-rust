@@ -107,8 +107,11 @@ pub fn rows(app: &App, videos: &[Value], note: &str, more: bool) -> String {
     } else {
         note
     };
+    let search_icon = app.theme.icons.search;
+    let history_icon = app.theme.icons.history;
+    let more_icon = app.theme.icons.more;
     let mut out = format!(
-        "__SEARCH__\t{cyan}  [{search}]{RESET}{muted} ({}){RESET}\n",
+        "__SEARCH__\t{cyan}{search_icon}  [{search}]{RESET}{muted} ({}){RESET}\n",
         clean(hint)
     );
     let count = video_rows(app, videos, &mut out);
@@ -119,7 +122,9 @@ pub fn rows(app: &App, videos: &[Value], note: &str, more: bool) -> String {
             "Nenhum vídeo carregado — digite sua busca acima e pressione Enter ou Ctrl+S",
         );
         let accent = app.theme.bold_fg("accent");
-        out.push_str(&format!("__HISTORY__\t{accent}󰋚  [{msg}]{RESET}\n"));
+        out.push_str(&format!(
+            "__HISTORY__\t{accent}{history_icon}  [{msg}]{RESET}\n"
+        ));
     } else if more {
         let msg = app.tr(
             "Load 30 more results",
@@ -128,7 +133,7 @@ pub fn rows(app: &App, videos: &[Value], note: &str, more: bool) -> String {
         );
         let hint = app.tr("Enter here or", "Entrée ici ou", "Enter aqui ou");
         let loaded = app.tr("loaded", "chargées", "carregados");
-        out.push_str(&format!("__MORE__\t{cyan}󰐕  [{msg}]{RESET}{muted} ({hint} Alt+M / Ctrl+E • {count} {loaded}){RESET}\n"));
+        out.push_str(&format!("__MORE__\t{cyan}{more_icon}  [{msg}]{RESET}{muted} ({hint} Alt+M / Ctrl+E • {count} {loaded}){RESET}\n"));
     }
     out
 }
@@ -193,7 +198,7 @@ impl Search {
     }
 
     fn label(&self, app: &App, music: bool, count: usize) -> String {
-        let mut label = String::from("󰗃 omayt");
+        let mut label = format!("{} omayt", app.theme.icons.brand);
         if self.history {
             label.push_str(app.tr(" • History", " • Historique", " • Histórico"));
         }
@@ -219,23 +224,32 @@ impl Search {
     }
 
     fn header(&self, app: &App, music: bool, more: bool, from_menu: bool) -> String {
+        let note = app.theme.icons.music;
         let enter = if music {
-            app.tr("󰎆 Play Cava", "󰎆 Lire Cava", "󰎆 Reproduzir Cava")
+            format!(
+                "{note} {}",
+                app.tr("Play Cava", "Lire Cava", "Reproduzir Cava")
+            )
         } else {
             app.tr("Open/Search", "Ouvrir/Chercher", "Abrir/Buscar")
+                .to_string()
         };
         let search = app.tr("Search", "Chercher", "Buscar");
         let filter = if self.filter == 0 {
             app.tr("Filter", "Filtre", "Filtro").to_string()
         } else {
-            format!("󰈲 {}", filter_short(app, self.filter))
+            format!(
+                "{} {}",
+                app.theme.icons.filter,
+                filter_short(app, self.filter)
+            )
         };
         let more = if more { " │ Alt-M:+30" } else { "" };
         let download = app.tr("Download", "Téléch.", "Baixar");
         let library = app.tr("Library", "Biblio.", "Biblioteca");
         let history = app.tr("History", "Histo.", "Histórico");
         let back = if from_menu { " │ Esc:Menu" } else { "" };
-        format!("Enter:{enter} │ Ctrl-S:{search} │ Alt-F:{filter}{more} │ Alt-A:󰎆 Cava │ Alt-D:{download} │ Ctrl-B:{library} │ Ctrl-H:{history}{back}")
+        format!("Enter:{enter} │ Ctrl-S:{search} │ Alt-F:{filter}{more} │ Alt-A:{note} Cava │ Alt-D:{download} │ Ctrl-B:{library} │ Ctrl-H:{history}{back}")
     }
 }
 
@@ -269,16 +283,16 @@ fn choose_filter(app: &App, current: usize) -> io::Result<Option<usize>> {
         } else {
             " ".into()
         };
-        let icon = youtube::FILTER_ICONS[i];
+        let icon = app.theme.icons.filters[i];
         data.push_str(&format!(
             "{i}\t{marker} {yellow}[{i}]{RESET} {accent}{icon}{RESET}  {fg}{label}{RESET}\n"
         ));
     }
     let picker = Picker {
-        label: app.tr(
-            "󰈲 Search Filter",
-            "󰈲 Filtre de recherche",
-            "󰈲 Filtro de pesquisa",
+        label: &format!(
+            "{} {}",
+            app.theme.icons.filter,
+            app.tr("Search Filter", "Filtre de recherche", "Filtro de pesquisa")
         ),
         prompt: app.tr("Filter", "Filtre", "Filtro"),
         keys: "enter,0,1,2,3,4,5,6,7,8,9",
@@ -515,8 +529,9 @@ fn browse(
         } else {
             if typed.is_empty() {
                 println!(
-                    "\n  {}󰗃 omayt • {}{RESET}",
+                    "\n  {}{} omayt • {}{RESET}",
                     app.theme.bold_fg("accent"),
+                    app.theme.icons.brand,
                     app.tr(
                         "New YouTube Search",
                         "Nouvelle recherche YouTube",
@@ -594,6 +609,7 @@ mod tests {
     #[test]
     fn channel_and_paging_context_match_python() {
         let mut app = App::new();
+        app.theme.icons = &crate::terminal::icons::NERD;
         app.lang = "pt";
         let mut search = Search::new(
             "@ex/teste",

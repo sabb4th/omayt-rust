@@ -30,7 +30,14 @@ impl Downloads {
         let n = self.entries.len();
         let total = library::bytes(self.entries.iter().map(|v| v["size"].num()).sum());
         let subtitle = clip(&format!("~/Videos/omayt ({n} • {total})"), (w / 2).max(12));
-        card.title(&format!("󰇚 {}", library::library_title(app)), &subtitle);
+        card.title(
+            &format!(
+                "{downloads_icon} {}",
+                library::library_title(app),
+                downloads_icon = app.theme.icons.downloads
+            ),
+            &subtitle,
+        );
         let mut hint;
         if let Some(current) = self.entries.get(self.selected) {
             let max_visible = n.min(rows.saturating_sub(14)).max(4);
@@ -46,11 +53,17 @@ impl Downloads {
                 .take(max_visible)
             {
                 let (icon, color) = if item["media_type"].text() == "audio" {
-                    ("󰎆", "magenta")
+                    (app.theme.icons.music, "magenta")
                 } else {
-                    ("󰕧", "cyan")
+                    (app.theme.icons.video, "cyan")
                 };
-                let cover = if item["has_cover"].yes() { "󰋩" } else { " " };
+                let cover = if item["has_cover"].yes() {
+                    app.theme.icons.cover
+                } else if visible_len(theme.icons.cover) == 2 {
+                    "  "
+                } else {
+                    " "
+                };
                 let meta = format!(
                     "{}  {}",
                     library::duration(item),
@@ -102,23 +115,33 @@ impl Downloads {
                 w.saturating_sub(3),
             );
             card.line(&format!(
-                " {}󰠃{RESET} {txt}{details}{RESET}",
-                theme.bold_fg("accent")
+                " {}{channel_icon}{RESET} {txt}{details}{RESET}",
+                theme.bold_fg("accent"),
+                channel_icon = app.theme.icons.channel
             ));
             let cover = if current["has_cover"].yes() {
-                format!("{green}󰋩 {} ✓{RESET}", app.tr("cover", "jaquette", "capa"))
+                format!(
+                    "{green}{cover_icon} {} ✓{RESET}",
+                    app.tr("cover", "jaquette", "capa"),
+                    cover_icon = app.theme.icons.cover
+                )
             } else {
                 format!(
-                    "{muted}󰋩 {}{RESET}",
-                    app.tr("no cover", "sans jaquette", "sem capa")
+                    "{muted}{cover_icon} {}{RESET}",
+                    app.tr("no cover", "sans jaquette", "sem capa"),
+                    cover_icon = app.theme.icons.cover
                 )
             };
             let tags = if current["has_tags"].yes() {
-                format!("{green}󰓹 tags ✓{RESET}")
+                format!(
+                    "{green}{tags_icon} tags ✓{RESET}",
+                    tags_icon = app.theme.icons.tags
+                )
             } else {
                 format!(
-                    "{muted}󰓹 {}{RESET}",
-                    app.tr("no tags", "sans tags", "sem tags")
+                    "{muted}{tags_icon} {}{RESET}",
+                    app.tr("no tags", "sans tags", "sem tags"),
+                    tags_icon = app.theme.icons.tags
                 )
             };
             let filename = Path::new(current["path"].text())

@@ -32,7 +32,10 @@ impl Intro {
         let accent = theme.bold_fg("accent");
         let version = env!("CARGO_PKG_VERSION");
         let subtitle = format!("{cyan}v{version}{RESET}");
-        let compact = format!("{red}󰗃{RESET}  {accent}omayt{RESET} {subtitle}");
+        let compact = format!(
+            "{red}{}{RESET}  {accent}omayt{RESET} {subtitle}",
+            theme.icons.brand
+        );
         Self {
             stops,
             subtitle,

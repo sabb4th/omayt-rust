@@ -58,10 +58,11 @@ impl Home {
         } else {
             count(files.len(), app.tr("file", "fichier", "arquivo"))
         };
+        let icons = app.theme.icons;
         let video = app.tr("video", "vidéo", "vídeo");
         let items = vec![
             Item {
-                icon: "", color: "cyan",
+                icon: icons.search, color: "cyan",
                 label: app.tr("Search YouTube", "Rechercher sur YouTube", "Buscar no YouTube"),
                 short: app.tr("Search", "Chercher", "Buscar"),
                 badge: app.tr("HD Search","Recherche HD","Busca HD").into(),
@@ -71,7 +72,7 @@ impl Home {
             },
             if resume > 0 {
                 Item {
-                    icon: "󰑈", color: "accent",
+                    icon: icons.resume, color: "accent",
                     label: app.tr("Resume last search", "Reprendre la recherche", "Retomar última busca"),
                     short: app.tr("Resume", "Reprendre", "Retomar"),
                     badge: if query.is_empty() { count(resume,video) } else {format!("“{}” • {resume}", clip(&query,14))},
@@ -81,7 +82,7 @@ impl Home {
                 }
             } else {
                 Item {
-                    icon: "󰕧", color: "accent",
+                    icon: icons.video, color: "accent",
                     label: app.tr("Open TUI Explorer", "Ouvrir l’explorateur TUI", "Abrir o explorador TUI"),
                     short: app.tr("Explore", "Explorer", "Explorar"),
                     badge: app.tr("Explorer","Explorer","Explorar").into(),
@@ -91,7 +92,7 @@ impl Home {
                 }
             },
             Item {
-                icon: "󰋚", color: "yellow",
+                icon: icons.history, color: "yellow",
                 label: app.tr("Video History","Historique des vidéos","Histórico de vídeos"),
                 short: app.tr("History", "Historique", "Histórico"),
                 badge: count(watched, video),
@@ -100,7 +101,7 @@ impl Home {
                     "Rever e reassistir aos últimos vídeos abertos no omayt"),
             },
             Item {
-                icon: "󰎆", color: "magenta",
+                icon: icons.music, color: "magenta",
                 label: app.tr("Music Mode (Cava Visualizer)", "Mode musique (visualiseur Cava)", "Modo música (visualizador Cava)"),
                 short: app.tr("Music", "Musique", "Música"),
                 badge: "FFT 60 FPS".into(),
@@ -109,7 +110,7 @@ impl Home {
                     "Ouvir músicas no modo áudio com espectro Cava a 60 FPS"),
             },
             Item {
-                icon: "󰌷", color: "green",
+                icon: icons.link, color: "green",
                 label: app.tr("Play Link / Direct URL", "Lire un lien / une URL directe", "Reproduzir link / URL direta"),
                 short: app.tr("Play link", "Lien", "Abrir link"),
                 badge: "MPV / Cava".into(),
@@ -118,7 +119,7 @@ impl Home {
                     "Colar um link do YouTube (detecta a área de transferência) e escolher o player"),
             },
             Item {
-                icon: "󰇚", color: "blue",
+                icon: icons.downloads, color: "blue",
                 label: app.tr("Downloads Library", "Bibliothèque de téléchargements", "Biblioteca de downloads"),
                 short: app.tr("Library", "Biblio.", "Biblioteca"),
                 badge: downloads,
@@ -127,16 +128,16 @@ impl Home {
                     "Explorar e reproduzir vídeos/músicas em ~/Videos/omayt com capa e metadados"),
             },
             Item {
-                icon: "󰒓", color: "orange",
+                icon: icons.settings, color: "orange",
                 label: app.tr("Settings & Diagnostics", "Paramètres & diagnostics", "Ajustes & diagnóstico"),
                 short: app.tr("Settings", "Paramètres", "Ajustes"),
                 badge: app.theme.name.clone(),
-                description: app.tr("Language (EN/FR/PT), dependencies, active Omarchy palette, cache and VA-API",
-                    "Langue (EN/FR/PT), dépendances, palette Omarchy active, cache et VA-API",
-                    "Idioma (EN/FR/PT), dependências, paleta Omarchy ativa, cache e VA-API"),
+                description: app.tr("Icons, language, dependencies, Omarchy palette, cache and VA-API",
+                    "Icônes, langue, dépendances, palette Omarchy, cache et VA-API",
+                    "Ícones, idioma, dependências, paleta Omarchy, cache e VA-API"),
             },
             Item {
-                icon: "󰗼", color: "red",
+                icon: icons.quit, color: "red",
                 label: app.tr("Quit omayt","Quitter omayt","Sair do omayt"),
                 short: app.tr("Quit", "Quitter", "Sair"),
                 badge: "q / Esc".into(),
@@ -178,7 +179,7 @@ impl Home {
         } else {
             ""
         };
-        card.title(&format!("󰕧 {title}"), subtitle);
+        card.title(&format!("{} {title}", theme.icons.video), subtitle);
         for (i, item) in self.items.iter().enumerate() {
             if i == 6 && rows >= 14 {
                 card.divider();
@@ -202,32 +203,34 @@ impl Home {
         }
         if rows >= 14 && cols >= 42 {
             card.divider();
+            let info = theme.icons.info;
             let description = clip(
                 self.items[selected].description,
-                card.inner.saturating_sub(5),
+                card.inner.saturating_sub(4 + visible_len(info)),
             );
             card.line(&format!(
-                " {}󰋼{RESET}  {txt}{description}{RESET}",
+                " {}{info}{RESET}  {txt}{description}{RESET}",
                 theme.bold_fg("cyan")
             ));
         }
         let width = card.inner + 4;
         lines.extend(card.finish());
         if rows >= 25 && !self.recent.is_empty() {
-            let mut used = 14;
+            let label = app.tr("Recent:", "Récents :", "Recentes:");
+            let history = theme.icons.history;
+            let mut used = visible_len(history) + visible_len(label) + 3;
             let mut chunks = Vec::new();
             for q in &self.recent {
-                used += visible_len(q) + 4;
+                used += visible_len(q) + if chunks.is_empty() { 0 } else { 5 };
                 if used > width {
                     break;
                 }
                 chunks.push(format!("{txt}{q}{RESET}"));
             }
             if !chunks.is_empty() {
-                let label = app.tr("Recent:", "Récents :", "Recentes:");
                 let recent = chunks.join(&format!("  {muted}•{RESET}  "));
                 lines.push(centered(
-                    &format!("{muted}󰋚 {label}{RESET}  {recent}"),
+                    &format!("{muted}{history} {label}{RESET}  {recent}"),
                     cols,
                 ));
             }
@@ -277,6 +280,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.lang = "pt";
+        app.theme.icons = &crate::terminal::icons::NERD;
         app.config = "/dev/null".into();
         app.cache = app.config.clone();
         app.downloads = app.config.clone();
@@ -301,6 +305,34 @@ mod tests {
             assert_eq!(lines.iter().filter(|l| l.contains("┃ ❯")).count(), 1);
             let footer = lines.iter().find(|s| s.contains('󰋼')).unwrap();
             assert!(clean(footer).contains(&clip(home.items[selected].description, 67)));
+        }
+    }
+
+    #[test]
+    fn both_icon_styles_keep_the_labels_and_borders_aligned() {
+        use crate::terminal::icons::{EMOJI, NERD};
+        let mut app = app();
+        for lang in ["pt", "fr", "en"] {
+            app.lang = lang;
+            for cols in [28, 32, 48, 60, 80, 160] {
+                let mut reference = None;
+                for style in [&NERD, &EMOJI] {
+                    app.theme.icons = style;
+                    let home = Home::load(&app);
+                    let lines = home.render(&app, (cols, 32), 0);
+                    let row = clean(lines.iter().find(|l| l.contains("┃ ❯")).unwrap());
+                    let (_, label) = row.split_once(style.search).unwrap();
+                    let start = visible_len(&row) - visible_len(label.trim_start());
+                    assert_eq!(*reference.get_or_insert(start), start);
+                    let end = visible_len(&lines[1]);
+                    for line in &lines {
+                        if line.contains(['╭', '│', '╰']) {
+                            assert_eq!(visible_len(line), end);
+                            assert!(end < cols);
+                        }
+                    }
+                }
+            }
         }
     }
 

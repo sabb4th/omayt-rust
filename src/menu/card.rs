@@ -170,13 +170,19 @@ impl<'a> Card<'a> {
             Badge::None => String::new(),
         };
         let space = self.inner.saturating_sub(visible_len(&right));
-        let compact = self.inner < 36;
+        let compact = self.inner < 22;
         let prefix = if compact { 8 } else { 11 };
         let label = clip(
             label,
             space.saturating_sub(prefix + usize::from(!right.is_empty())),
         );
-        let gap_after_icon = if compact { "" } else { "  " };
+        let gap_after_icon = if compact {
+            ""
+        } else if visible_len(icon) == 2 {
+            " "
+        } else {
+            "  "
+        };
         let icon = if compact { "" } else { icon };
         let left = if selected {
             format!(
@@ -219,7 +225,7 @@ impl<'a> Card<'a> {
         let t = self.theme;
         let bg = t.bg("darker_background");
         let icon = if link {
-            format!("{}󰌷", t.bold_fg("green"))
+            format!("{}{}", t.bold_fg("green"), t.icons.link)
         } else {
             format!("{}❯", t.bold_fg("cyan"))
         };

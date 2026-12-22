@@ -60,7 +60,7 @@ fn choose(
     selected: &mut usize,
     started: Instant,
 ) -> io::Result<Action> {
-    let intro = intro::Intro::new(&app.theme);
+    let mut intro = intro::Intro::new(&app.theme);
     let mut home = home::Home::load(app);
     let mut body = Vec::new();
     let mut previous = None;
@@ -114,6 +114,7 @@ fn choose(
             5 => downloads::browse(app, screen)?,
             6 => {
                 settings::run(app, screen)?;
+                intro = intro::Intro::new(&app.theme);
                 None
             }
             _ => Some(Action::Quit),

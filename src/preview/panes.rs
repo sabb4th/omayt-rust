@@ -3,7 +3,7 @@ use crate::config::{load, local_parts, now, utc_noon, App};
 use crate::explorer;
 use crate::json::Value;
 use crate::terminal::{clean, visible_len, RESET};
-use crate::youtube::{self, display_duration, filter_index, labels, valid_id, FILTER_ICONS, PAGE};
+use crate::youtube::{self, display_duration, filter_index, labels, valid_id, PAGE};
 
 pub struct Pane {
     pub cols: usize,
@@ -283,26 +283,31 @@ pub fn video(app: &App, id: &str, query: &str, filter: Option<usize>, history: b
         url => clean(url),
     };
     println!(
-        " {accent}󰠃 {}{RESET} {green}{channel}{RESET}",
-        app.tr("Channel:", "Chaîne :", "Canal:")
+        " {accent}{channel_icon} {}{RESET} {green}{channel}{RESET}",
+        app.tr("Channel:", "Chaîne :", "Canal:"),
+        channel_icon = app.theme.icons.channel
     );
     println!(
-        " {accent}󰥔 {}{RESET} {yellow}{duration}{RESET}   {accent}󰈈 {}{RESET} {magenta}{}{RESET}",
+        " {accent}{time_icon} {}{RESET} {yellow}{duration}{RESET}   {accent}{views_icon} {}{RESET} {magenta}{}{RESET}",
         app.tr("Runtime:", "Durée :", "Duração:"),
         app.tr("Views:", "Vues :", "Visualizações:"),
-        views(&video)
+        views(&video),
+        time_icon = app.theme.icons.time,
+        views_icon = app.theme.icons.views,
     );
     println!(
-        " {accent}󰃭 {}{RESET} {cyan}{}{RESET}",
+        " {accent}{date_icon} {}{RESET} {cyan}{}{RESET}",
         app.tr("Posted :", "Publié :", "Postado:"),
-        published(app, &video, now())
+        published(app, &video, now()),
+        date_icon = app.theme.icons.date
     );
     println!(
-        " {accent}󰌷 {}{RESET} {muted}{link}{RESET}\n {sep}",
-        app.tr("Link   :", "Lien   :", "Link   :")
+        " {accent}{link_icon} {}{RESET} {muted}{link}{RESET}\n {sep}",
+        app.tr("Link   :", "Lien   :", "Link   :"),
+        link_icon = app.theme.icons.link
     );
-    println!(" {yellow}{}{RESET} MPV  {magenta}[Alt+A]{RESET} 󰎆 {}  {cyan}[Alt+D]{RESET} {}  {green}[Alt+L]{RESET} {}",
-        app.tr("[Enter]", "[Entrée]", "[Enter]"), app.tr("Audio+Cava", "Audio+Cava", "Áudio+Cava"), app.tr("Download", "Télécharger", "Baixar"), app.tr("Copy link", "Copier lien", "Copiar link"));
+    println!(" {yellow}{}{RESET} MPV  {magenta}[Alt+A]{RESET} {music_icon} {}  {cyan}[Alt+D]{RESET} {}  {green}[Alt+L]{RESET} {}",
+        app.tr("[Enter]", "[Entrée]", "[Enter]"), app.tr("Audio+Cava", "Audio+Cava", "Áudio+Cava"), app.tr("Download", "Télécharger", "Baixar"), app.tr("Copy link", "Copier lien", "Copiar link"), music_icon = app.theme.icons.music);
 }
 
 fn more(app: &App, pane: &Pane, query: &str) {
@@ -336,30 +341,38 @@ fn more(app: &App, pane: &Pane, query: &str) {
         "Charger plus de résultats (30 sur 30)",
         "Carregar mais resultados (30 de 30)",
     );
-    println!("\n {cyan}󰐕{RESET} {accent}{title}{RESET}\n {sep}");
     println!(
-        "\n {accent}  {}{RESET} {yellow}“{query}”{RESET}",
-        app.tr("Search      :", "Recherche   :", "Busca       :")
+        "\n {cyan}{more_icon}{RESET} {accent}{title}{RESET}\n {sep}",
+        more_icon = app.theme.icons.more
+    );
+    println!(
+        "\n {accent}{search_icon}  {}{RESET} {yellow}“{query}”{RESET}",
+        app.tr("Search      :", "Recherche   :", "Busca       :"),
+        search_icon = app.theme.icons.search
     );
     if !channel.is_empty() {
         println!(
-            " {accent}󰠃  {}{RESET} {green}{channel}{RESET}",
-            app.tr("Channel     :", "Chaîne      :", "Canal       :")
+            " {accent}{channel_icon}  {}{RESET} {green}{channel}{RESET}",
+            app.tr("Channel     :", "Chaîne      :", "Canal       :"),
+            channel_icon = app.theme.icons.channel
         );
     }
     println!(
-        " {accent}󰈲  {}{RESET} {magenta}{filter}{RESET}",
-        app.tr("Filter      :", "Filtre      :", "Filtro      :")
+        " {accent}{filter_icon}  {}{RESET} {magenta}{filter}{RESET}",
+        app.tr("Filter      :", "Filtre      :", "Filtro      :"),
+        filter_icon = app.theme.icons.filter
     );
     println!(
-        " {accent}󰕧  {}{RESET} {fg}{count} {video}{plural}{RESET}",
-        app.tr("Loaded      :", "Chargées    :", "Carregados  :")
+        " {accent}{video_icon}  {}{RESET} {fg}{count} {video}{plural}{RESET}",
+        app.tr("Loaded      :", "Chargées    :", "Carregados  :"),
+        video_icon = app.theme.icons.video
     );
     println!(
-        " {accent}󰐕  {}{RESET} {green}+{PAGE} {video}s ({}–{}){RESET}\n\n {sep}",
+        " {accent}{more_icon}  {}{RESET} {green}+{PAGE} {video}s ({}–{}){RESET}\n\n {sep}",
         app.tr("Next batch  :", "Prochain lot:", "Próximo lote:"),
         count.saturating_add(1),
-        count.saturating_add(PAGE as u64)
+        count.saturating_add(PAGE as u64),
+        more_icon = app.theme.icons.more
     );
     println!(
         " {green}↳ {}{RESET}",
@@ -398,11 +411,15 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
     let filter = filter
         .unwrap_or_else(|| filter_index(load(&app.cache.join("state.json"))["filter"].text()));
     let version = env!("CARGO_PKG_VERSION");
-    println!("\n {red}󰗃{RESET} {accent}omayt{RESET} {muted}(v{version}){RESET}\n {sep}");
+    println!(
+        "\n {red}{brand_icon}{RESET} {accent}omayt{RESET} {muted}(v{version}){RESET}\n {sep}",
+        brand_icon = app.theme.icons.brand
+    );
     if query.is_empty() {
         println!(
-            "\n {cyan}  {}{RESET}",
-            app.tr("How to search:", "Comment chercher :", "Como buscar:")
+            "\n {cyan}{search_icon}  {}{RESET}",
+            app.tr("How to search:", "Comment chercher :", "Como buscar:"),
+            search_icon = app.theme.icons.search
         );
         println!(
             "    {text}{}{RESET}",
@@ -426,10 +443,10 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
                 "(em qualquer linha)"
             )
         );
-        println!("    {green}󰠃 {}{RESET} {text}{} {yellow}name/{RESET} {text}{} {yellow}name/topic{RESET}",
+        println!("    {green}{channel_icon} {}{RESET} {text}{} {yellow}name/{RESET} {text}{} {yellow}name/topic{RESET}",
             app.tr("Channel videos:", "Vidéos d’une chaîne :", "Vídeos de um canal:"),
             app.tr("type", "tapez", "digite"),
-            app.tr("(e.g. raimundo/) or", "(ex. raimundo/) ou", "(ex.: raimundo/) ou"));
+            app.tr("(e.g. raimundo/) or", "(ex. raimundo/) ou", "(ex.: raimundo/) ou"), channel_icon = app.theme.icons.channel);
     } else {
         if let Some((channel, term)) = youtube::channel_query(query) {
             let label = if term.is_empty() {
@@ -446,18 +463,25 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
                 )
             };
             if app.lang == "fr" {
-                println!("\n {green}󰠃  {label} « {channel} » :{RESET}");
+                println!(
+                    "\n {green}{channel_icon}  {label} « {channel} » :{RESET}",
+                    channel_icon = app.theme.icons.channel
+                );
             } else {
-                println!("\n {green}󰠃  {label} “{channel}”:{RESET}");
+                println!(
+                    "\n {green}{channel_icon}  {label} “{channel}”:{RESET}",
+                    channel_icon = app.theme.icons.channel
+                );
             }
         } else {
             println!(
-                "\n {cyan}  {}{RESET}",
+                "\n {cyan}{search_icon}  {}{RESET}",
                 app.tr(
                     "Ready to search YouTube:",
                     "Prêt à chercher sur YouTube :",
                     "Pronto para buscar no YouTube:"
-                )
+                ),
+                search_icon = app.theme.icons.search
             );
         }
         println!("    {yellow}“{query}”{RESET}");
@@ -471,15 +495,16 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
         );
     }
     println!(
-        "\n {magenta}󰈲  {}{RESET} {fg}{} {}{RESET} {muted}({}){RESET}",
+        "\n {magenta}{filter_icon}  {}{RESET} {fg}{} {}{RESET} {muted}({}){RESET}",
         app.tr("Active Filter:", "Filtre actif :", "Filtro ativo:"),
-        FILTER_ICONS[filter],
+        app.theme.icons.filters[filter],
         labels(app)[filter],
         app.tr(
             "Alt+F to change",
             "Alt+F pour changer",
             "Alt+F para alterar"
-        )
+        ),
+        filter_icon = app.theme.icons.filter
     );
     println!(
         "\n {sep}\n {accent}⌨  {}{RESET}",
@@ -601,12 +626,13 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
     );
     if !recent.list().is_empty() {
         println!(
-            "\n {sep}\n {accent}󰋚  {}{RESET}",
+            "\n {sep}\n {accent}{history_icon}  {}{RESET}",
             app.tr(
                 "Recent Searches:",
                 "Recherches récentes :",
                 "Buscas recentes:"
-            )
+            ),
+            history_icon = app.theme.icons.history
         );
         for q in recent.list().iter().take(6) {
             println!("   {muted}•{RESET} {text}{}{RESET}", clean(q.text()));

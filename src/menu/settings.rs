@@ -60,7 +60,8 @@ fn language_rows(app: &App, card: &mut Card<'_>) {
     );
     let heading = |label: &str| {
         format!(
-            "{accent}🌍 {label}{RESET} {fg}{}{RESET}",
+            "{accent}{} {label}{RESET} {fg}{}{RESET}",
+            t.icons.language,
             language_name(app, app.lang)
         )
     };
@@ -115,9 +116,29 @@ fn render(app: &App, cols: usize, feedback: &str) -> Vec<String> {
         "Ajustes & diagnóstico",
     );
     card.title(
-        &format!("󰒓 {title}"),
+        &format!("{} {title}", t.icons.settings),
         concat!("omayt v", env!("CARGO_PKG_VERSION")),
     );
+    let icons = app.tr("Icons", "Icônes", "Ícones");
+    let yellow = t.bold_fg("yellow");
+    let mut style = format!(
+        "{yellow}[i]{RESET} {accent}{icons}{RESET}  {fg}{}{RESET}",
+        t.icons.name
+    );
+    let hint = format!(
+        "  {}  {}  {}   {muted}→ {}{RESET}",
+        t.icons.search,
+        t.icons.music,
+        t.icons.downloads,
+        t.icons.next().name
+    );
+    if visible_len(&style) + visible_len(&hint) <= w {
+        style.push_str(&hint);
+    } else if visible_len(&style) > w {
+        style = format!("{yellow}[i]{RESET} {fg}{}{RESET}", t.icons.name);
+    }
+    card.line(&style);
+    card.divider();
     let deps = app.tr(
         "System Dependencies:",
         "Dépendances système :",
@@ -171,8 +192,9 @@ fn render(app: &App, cols: usize, feedback: &str) -> Vec<String> {
     let cache = app.tr("HD Cache :", "Cache HD :", "Cache HD :");
     let files = count(files, app.tr("file", "fichier", "arquivo"));
     card.line(&format!(
-        "  {}󰥶 {cache}{RESET} {txt}{files} ({}){RESET}",
+        "  {}{} {cache}{RESET} {txt}{files} ({}){RESET}",
         t.bold_fg("cyan"),
+        t.icons.image,
         library::bytes(size)
     ));
     let watch = count(
@@ -190,7 +212,7 @@ fn render(app: &App, cols: usize, feedback: &str) -> Vec<String> {
         app.tr("download", "téléchargement", "download"),
     );
     let history = app.tr("History  :", "Historique :", "Histórico :");
-    let label = format!("  {}󰋚 {history}{RESET} ", t.bold_fg("yellow"));
+    let label = format!("  {yellow}{} {history}{RESET} ", t.icons.history);
     let summary = clip(
         &format!("{watch} • {searches} {word} • {downloads}"),
         w.saturating_sub(visible_len(&label)),
@@ -247,6 +269,10 @@ pub(super) fn run(app: &mut App, screen: &mut Screen) -> io::Result<()> {
         let key = modal(screen, |(cols, _)| render(app, cols, &feedback))?.to_ascii_lowercase();
         feedback = match key.as_str() {
             "q" | "\x03" | "\x1b" | "\r" | "\n" => return Ok(()),
+            "i" => {
+                app.toggle_icons()?;
+                String::new()
+            }
             "f" => {
                 app.fix()?;
                 app.tr(

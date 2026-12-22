@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+pub mod icons;
 mod width;
 use width::cells;
 
@@ -96,6 +97,7 @@ pub fn clip(text: &str, max: usize) -> String {
 
 #[derive(Clone)]
 pub struct Theme {
+    pub icons: &'static icons::Icons,
     pub name: String,
     colors: HashMap<String, String>,
 }
@@ -131,7 +133,11 @@ impl Theme {
                 }
             }
         }
-        Self { name, colors }
+        Self {
+            name,
+            colors,
+            icons: &icons::NERD,
+        }
     }
 
     fn hex(&self, key: &str) -> &str {
@@ -500,7 +506,10 @@ impl Picker<'_> {
                 "--print-query",
             ])
             .arg(format!("--border-label= {} ", clean(self.label)))
-            .arg(format!("--prompt=  {} > ", self.prompt))
+            .arg(format!(
+                "--prompt={}  {} > ",
+                app.theme.icons.search, self.prompt
+            ))
             .arg(format!("--header={}", self.header))
             .arg(format!("--color={}", app.theme.fzf()))
             .arg(format!("--expect={}", self.keys))
@@ -512,18 +521,24 @@ impl Picker<'_> {
             fzf.args(["--disabled", "--bind=change:first,ctrl-f:toggle-search"]);
         }
         if !self.preview.is_empty() {
-            let label = if self.preview.starts_with("--internal-preview ") {
+            let (icon, label) = if self.preview.starts_with("--internal-preview ") {
                 fzf.args(["--tabstop=1", "--freeze-right=1", "--ellipsis="]);
-                app.tr(
-                    "󰥶 HD Thumbnail & Details",
-                    "󰥶 Vignette HD & détails",
-                    "󰥶 Miniatura HD & detalhes",
+                (
+                    app.theme.icons.image,
+                    app.tr(
+                        "HD Thumbnail & Details",
+                        "Vignette HD & détails",
+                        "Miniatura HD & detalhes",
+                    ),
                 )
             } else {
-                app.tr(
-                    "󰋩 Cover Art & Metadata",
-                    "󰋩 Jaquette & métadonnées",
-                    "󰋩 Capa & Metadados",
+                (
+                    app.theme.icons.cover,
+                    app.tr(
+                        "Cover Art & Metadata",
+                        "Jaquette & métadonnées",
+                        "Capa & Metadados",
+                    ),
                 )
             };
             fzf.args([
@@ -531,7 +546,7 @@ impl Picker<'_> {
                 "--preview-window=right,48%,border-rounded,wrap,<54(down,48%,border-rounded,wrap)",
                 "--bind=resize:refresh-preview",
             ])
-            .arg(format!("--preview-label= {label} "))
+            .arg(format!("--preview-label= {icon} {label} "))
             .arg(format!("--preview=\"$OMAYT_EXE\" {}", self.preview));
         }
         let mut child = fzf.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;

@@ -256,14 +256,13 @@ impl Layout {
         if boxed(cols, rows) {
             let mut card = Card::new(theme, cols, 0, cols, "accent");
             let music = app.tr("Music mode", "Mode musique", "Modo música");
-            let heading = format!("󰎆 omayt • {music}");
-            let heading = if visible_len(&heading) + visible_len(&track.playlist) + 6 <= card.inner
+            let mut heading = format!("{} omayt", theme.icons.music);
+            if visible_len(&heading) + visible_len(music) + 3 + visible_len(&track.playlist) + 6
+                <= card.inner
             {
-                &heading
-            } else {
-                "󰎆 omayt"
-            };
-            card.title(heading, &track.playlist);
+                write!(heading, " • {music}").unwrap();
+            }
+            card.title(&heading, &track.playlist);
             card.line(&format!("{fg}{}{RESET}", clip(&track.title, card.inner)));
             card.line(&info(app, track, state, style, card.inner));
             card.line(&progress(theme, track, state, card.inner));
@@ -341,7 +340,12 @@ fn info(app: &App, track: &Track, state: &State, style: Style, width: usize) -> 
             app.tr("Mute", "Muet", "Mudo")
         )
     } else {
-        format!("{}󰕾 {}%{RESET}", theme.bold_fg("cyan"), state.volume)
+        format!(
+            "{}{} {}%{RESET}",
+            theme.bold_fg("cyan"),
+            theme.icons.volume,
+            state.volume
+        )
     };
     let sep = format!(" {}•{RESET} ", theme.fg("muted"));
     let color = theme.bold_fg(color);
