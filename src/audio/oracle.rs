@@ -15,7 +15,7 @@ fn compare_playback(lang: &'static str) {
     let app = &oracle.app;
     let item = obj!("title" => "Teste", "channel" => "Canal", "duration" => "02:45");
     let track = Track::new(app, &item, Some((2, 3)));
-    let layout = Layout::new((180, 32));
+    let layout = Layout::new(app, &track, (180, 32));
     let samples = std::array::from_fn(|i| {
         [
             (TAU * 12.0 * i as f64 / 512.0).sin() * 0.95,

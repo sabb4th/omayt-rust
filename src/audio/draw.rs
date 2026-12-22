@@ -2,7 +2,8 @@ use super::spectrum::Bar;
 use super::State;
 use crate::config::App;
 use crate::json::Value;
-use crate::terminal::{clean, clip, clip_ansi, visible_len, Theme, RESET};
+use crate::menu::{centered, Card};
+use crate::terminal::{clean, clip, visible_len, Theme, RESET};
 use crate::youtube::{display_duration, duration};
 use std::fmt::Write;
 
@@ -100,7 +101,7 @@ impl Track {
 
 fn gradient(theme: &Theme, steps: usize) -> Vec<String> {
     let stops = ["cyan", "blue", "accent", "magenta", "yellow", "red"].map(|key| theme.rgb(key));
-    if steps <= 1 {
+    if steps == 1 {
         return vec![theme.bold_fg("cyan")];
     }
     (0..steps)
@@ -123,49 +124,67 @@ pub(super) struct Layout {
     rows: usize,
     bar_width: usize,
     pub(super) count: usize,
+    footer: Vec<String>,
+    colors: Vec<String>,
+    stereo_colors: Vec<String>,
 }
 
 impl Layout {
-    pub(super) fn new((cols, rows): (usize, usize)) -> Self {
-        let bar_width = if cols >= 90 { 2 } else { 1 };
-        let count = (cols.saturating_sub(6) / (bar_width + 1)).clamp(1, 72);
+    pub(super) fn new(app: &App, track: &Track, (cols, rows): (usize, usize)) -> Self {
+        let width = cols.saturating_sub(6);
+        let bar_width = if cols < 90 { 1 } else { (width / 72).max(2) };
+        let count = (width / (bar_width + 1)).clamp(1, 72);
+        let footer = footer(app, !track.playlist.is_empty(), cols, rows);
+        let panel = if boxed(cols, rows) { 5 } else { 3 };
+        let gaps = if rows >= 16 { 3 } else { 0 };
+        let height = rows.saturating_sub(panel + gaps + footer.len() + 1);
         Self {
             cols,
             rows,
             bar_width,
             count,
+            footer,
+            colors: gradient(&app.theme, height),
+            stereo_colors: gradient(&app.theme, height / 2),
         }
     }
 
     fn graph(&self, out: &mut String, theme: &Theme, style: Style, bars: &[Bar]) {
-        let height = self.rows.saturating_sub(10);
+        let height = self.colors.len();
         let width = self.bar_width;
         let padding = " ".repeat(self.cols.saturating_sub(self.count * (width + 1) - 1) / 2);
-        let stereo = style == Style::Stereo;
+        let stereo = style == Style::Stereo && height >= 3;
         let half = height / 2;
-        let colors = gradient(theme, if stereo { half } else { height });
+        let colors = if stereo {
+            &self.stereo_colors
+        } else {
+            &self.colors
+        };
         let peak = theme.bold_fg("bright_foreground");
 
-        for row in 0..if stereo { half * 2 } else { height } {
+        for row in 0..height {
             out.push_str(&padding);
             if stereo && row == half {
-                let cell = format!("{}{}{RESET} ", theme.bold_fg("accent"), "━".repeat(width));
-                out.push_str(&cell.repeat(self.count));
-                out.push_str(EOL);
+                let cell = "━".repeat(width);
+                write!(
+                    out,
+                    "{}{}{cell}{RESET}{EOL}",
+                    theme.bold_fg("accent"),
+                    format!("{cell} ").repeat(self.count - 1)
+                )
+                .unwrap();
                 continue;
             }
             let lower = stereo && row > half;
             let (level, scale) = if lower {
-                (row - half - 1, half - 1)
+                (row - half - 1, height - half - 1)
             } else if stereo {
                 (half - row - 1, half)
             } else {
                 (height - row - 1, height)
             };
             let color = &colors[level];
-            if stereo {
-                out.push_str(color);
-            }
+            let mut active = "";
             for col in 0..self.count {
                 if col != 0 {
                     out.push(' ');
@@ -191,14 +210,17 @@ impl Layout {
                 } else {
                     BLOCKS[(remain * 8.0).clamp(0.0, 8.0) as usize]
                 };
-                if !stereo {
-                    let peak_row = ((bar.peak * height as f64) as usize).min(height - 1);
-                    if glyph != ' ' {
-                        out.push_str(color);
-                    } else if level > 0 && level == peak_row {
-                        out.push_str(&peak);
-                        glyph = '▔';
-                    }
+                if !stereo
+                    && glyph == ' '
+                    && level > 0
+                    && level == ((bar.peak * height as f64) as usize).min(height - 1)
+                {
+                    glyph = '▔';
+                }
+                let next = if glyph == '▔' { &peak } else { color };
+                if glyph != ' ' && active != next {
+                    out.push_str(next);
+                    active = next;
                 }
                 for _ in 0..width {
                     out.push(glyph);
@@ -217,181 +239,219 @@ impl Layout {
         style: Style,
         bars: &[Bar],
     ) -> String {
-        let cols = self.cols;
-        let inner = cols.saturating_sub(6);
+        let (cols, rows) = (self.cols, self.rows);
         let theme = &app.theme;
-        let accent = theme.bold_fg("accent");
         let fg = theme.bold_fg("foreground");
-        let text = theme.fg("light_foreground");
-        let muted = theme.fg("muted");
         let yellow = theme.bold_fg("yellow");
-        let green = theme.bold_fg("green");
-        let magenta = theme.bold_fg("magenta");
-        let cyan = theme.bold_fg("cyan");
-        let red = theme.bold_fg("red");
-        let mut out = String::from("\x1b[?2026h\x1b[H");
-        if cols < 12 || self.rows < 12 {
-            let line = clip(&format!("[q]  󰎆  {}", track.title), cols);
-            return format!("{out}{accent}{line}{RESET}\x1b[J\x1b[?2026l");
+        let mut out = String::with_capacity(cols * rows * 2 + 1024);
+        out.push_str("\x1b[?2026h\x1b[H");
+        if cols < 12 || rows < 5 {
+            let line = clip(&format!("[q] {}", track.title), cols.saturating_sub(1));
+            return format!("{out}{fg}{line}{RESET}\x1b[J\x1b[?2026l");
         }
-        out.push_str("\r\n");
-        let music = app.tr(
-            "Music Mode & Cava Visualizer",
-            "Mode musique & visualiseur Cava",
-            "Modo música & visualizador Cava",
-        );
-        let theme_label = app.tr("Theme", "Thème", "Tema");
-        let tag = if track.playlist.is_empty() {
-            String::new()
-        } else {
-            format!(" {yellow}{}{RESET}", track.playlist)
-        };
-        let head = format!(
-            "  {accent}╭─ 󰎆 omayt • {music} [{theme_label}: {}]{tag} ",
-            theme.name
-        );
-        let dash = "─".repeat((inner + 2).saturating_sub(visible_len(&head)).max(1));
-        let head = clip_ansi(&head, cols - 2);
-        write!(out, "{head}{accent}{dash}╮{RESET}{EOL}").unwrap();
-
-        let title = if visible_len(&track.title) > inner - 4 {
-            let part = clip_ansi(&track.title, inner.saturating_sub(7));
-            format!("{}...", part.trim_end_matches(RESET))
-        } else {
-            track.title.clone()
-        };
-        let pad = " ".repeat(inner.saturating_sub(visible_len(&title)));
-        write!(
-            out,
-            "  {accent}│{RESET} {fg}{title}{pad}{RESET} {accent}│{RESET}{EOL}"
-        )
-        .unwrap();
-
-        let status = if state.disconnected {
-            format!(
-                "{red}{}{RESET}",
-                app.tr(
-                    "mpv controls unavailable · q to quit",
-                    "Commandes mpv indisponibles · q pour quitter",
-                    "Controles do mpv indisponíveis · q para sair",
-                )
-            )
-        } else if state.paused {
-            format!(
-                "{yellow}⏸ {}{RESET}",
-                app.tr("PAUSED", "EN PAUSE", "EM PAUSA")
-            )
-        } else if state.time <= 0.0 {
-            format!(
-                "{yellow}⏳ {}{RESET}",
-                app.tr(
-                    "Connecting stream...",
-                    "Connexion au flux...",
-                    "Conectando ao stream..."
-                )
-            )
-        } else {
-            format!(
-                "{green}▶ {}{RESET}",
-                app.tr("PLAYING", "EN LECTURE", "REPRODUZINDO")
-            )
-        };
-        let volume = if state.muted {
-            format!("{red}󰝟 {}{RESET}", app.tr("MUTE", "MUET", "MUDO"))
-        } else {
-            format!("{cyan}🔊 {}%{RESET}", state.volume)
-        };
-        let sep = format!("  {muted}•{RESET}  ");
-        let badges = format!(
-            "{status}{sep}{volume}{sep}{magenta}🎨 {}{RESET}",
-            style.name(app)
-        );
-        let available = cols.saturating_sub(11 + visible_len(&badges));
-        let channel = if available >= 4 || visible_len(&track.channel) <= available {
-            format!("{green}󰠃 {}{RESET}{sep}", clip(&track.channel, available))
-        } else {
-            String::new()
-        };
-        let info = format!("  {accent}│{RESET} {channel}{badges}");
-        out.push_str(&clip_ansi(&info, cols));
-        out.push_str(EOL);
-
-        let pos = duration(state.time as u64);
-        let (end, ratio) = if state.duration > 0.0 {
-            (
-                duration(state.duration as u64),
-                (state.time / state.duration).clamp(0.0, 1.0),
-            )
-        } else {
-            (track.duration.clone(), 0.0)
-        };
-        let progress = inner.saturating_sub(28).clamp(16, 64);
-        let filled = (ratio * progress as f64) as usize;
-        let pbar = format!(
-            "{accent}{}{yellow}●{muted}{}{RESET}",
-            "━".repeat(filled),
-            "─".repeat(progress.saturating_sub(filled + 1))
-        );
-        let line = format!("  {accent}│{RESET} {text}{pos}{RESET}  {pbar}  {text}{end}{RESET}");
-        out.push_str(&clip_ansi(&line, cols));
-        write!(
-            out,
-            "{EOL}  {accent}╰{}╯{RESET}{EOL}{EOL}",
-            "─".repeat(inner + 2)
-        )
-        .unwrap();
-        self.graph(&mut out, theme, style, bars);
-        out.push_str(EOL);
-
-        let footer = footer(app, !track.playlist.is_empty());
-        // Reserve one or two rows for the controls, without scrolling on small terminals.
-        let footer = if visible_len(&footer) >= cols * 2 {
-            let nav = if track.playlist.is_empty() {
-                ""
+        let spacious = rows >= 16;
+        if spacious {
+            out.push_str(EOL);
+        }
+        if boxed(cols, rows) {
+            let mut card = Card::new(theme, cols, 0, cols, "accent");
+            let music = app.tr("Music mode", "Mode musique", "Modo música");
+            let heading = format!("󰎆 omayt • {music}");
+            let heading = if visible_len(&heading) + visible_len(&track.playlist) + 6 <= card.inner
+            {
+                &heading
             } else {
-                " [n/b]"
+                "󰎆 omayt"
             };
-            let space = app.tr("[Space]", "[Espace]", "[Espaço]");
-            let quit = app.tr("[q/Esc]", "[q/Échap]", "[q/Esc]");
-            clip_ansi(&format!("  {red}{quit}{RESET}  {yellow}{space} [←/→] [↑/↓] [m]{RESET} {magenta}[v]{RESET}{cyan}{nav}{RESET}"), cols)
+            card.title(heading, &track.playlist);
+            card.line(&format!("{fg}{}{RESET}", clip(&track.title, card.inner)));
+            card.line(&info(app, track, state, style, card.inner));
+            card.line(&progress(theme, track, state, card.inner));
+            for line in card.finish() {
+                out.push_str(&line);
+                out.push_str(EOL);
+            }
         } else {
-            footer
-        };
-        out.push_str(&footer);
-        out.push_str("\x1b[K");
-        if visible_len(&footer) <= cols {
-            out.push_str("\r\n");
+            let inner = cols - 2;
+            let tag = if track.playlist.is_empty() || track.playlist.len() + 5 > inner {
+                String::new()
+            } else {
+                format!("{} ", track.playlist)
+            };
+            let title = clip(&track.title, inner - tag.len());
+            write!(
+                out,
+                " {yellow}{tag}{fg}{title}{RESET}{EOL} {}{EOL} {}{EOL}",
+                info(app, track, state, style, inner),
+                progress(theme, track, state, inner)
+            )
+            .unwrap();
+        }
+        if spacious {
+            out.push_str(EOL);
+        }
+        self.graph(&mut out, theme, style, bars);
+        if spacious {
+            out.push_str(EOL);
+        }
+        for line in &self.footer {
+            out.push_str(line);
+            out.push_str(EOL);
         }
         out.push_str("\x1b[J\x1b[?2026l");
         out
     }
 }
 
-fn footer(app: &App, playlist: bool) -> String {
-    let yellow = app.theme.bold_fg("yellow");
-    let magenta = app.theme.bold_fg("magenta");
-    let cyan = app.theme.bold_fg("cyan");
-    let red = app.theme.bold_fg("red");
-    let space = app.tr("[Space]", "[Espace]", "[Espaço]");
-    let play = app.tr("Play/Pause", "Lecture/Pause", "Reproduzir/Pausar");
-    let seek = app.tr("Seek ±5s", "Avancer/Reculer ±5s", "Avançar/voltar ±5s");
-    let mute = app.tr("Mute", "Muet", "Mudo");
-    let switch = app.tr(
-        "Switch Cava Style",
-        "Changer de style Cava",
-        "Trocar o estilo do Cava",
-    );
-    let nav = if playlist {
-        format!(
-            "  {cyan}[n/b]{RESET} {}",
-            app.tr("Next/Prev", "Suiv./Préc.", "Próx./Ant.")
+fn boxed(cols: usize, rows: usize) -> bool {
+    cols >= 34 && rows >= 10
+}
+
+fn info(app: &App, track: &Track, state: &State, style: Style, width: usize) -> String {
+    let theme = &app.theme;
+    let (color, icon, status) = if state.disconnected {
+        (
+            "red",
+            "!",
+            app.tr(
+                "mpv controls unavailable",
+                "Commandes mpv indisponibles",
+                "Controles do mpv indisponíveis",
+            ),
+        )
+    } else if state.paused {
+        ("yellow", "Ⅱ", app.tr("Paused", "En pause", "Em pausa"))
+    } else if state.time <= 0.0 {
+        (
+            "yellow",
+            "…",
+            app.tr("Connecting", "Connexion", "Conectando"),
         )
     } else {
-        String::new()
+        (
+            "green",
+            "▶",
+            app.tr("Playing", "En lecture", "Reproduzindo"),
+        )
     };
-    let quit = app.tr("[q/Esc]", "[q/Échap]", "[q/Esc]");
-    let back = app.tr("Back to TUI", "Retour à la TUI", "Voltar à TUI");
-    format!("  {yellow}{space}{RESET} {play}  {yellow}[←/→]{RESET} {seek}  {yellow}[↑/↓]{RESET} Volume  {yellow}[m]{RESET} {mute}  {magenta}[v]{RESET} {switch}{nav}  {red}{quit}{RESET} {back}")
+    let volume = if state.muted {
+        format!(
+            "{}{}{RESET}",
+            theme.bold_fg("red"),
+            app.tr("Mute", "Muet", "Mudo")
+        )
+    } else {
+        format!("{}󰕾 {}%{RESET}", theme.bold_fg("cyan"), state.volume)
+    };
+    let sep = format!(" {}•{RESET} ", theme.fg("muted"));
+    let color = theme.bold_fg(color);
+    let mut badges = format!("{color}{icon} {status}{RESET}{sep}{volume}");
+    if visible_len(&badges) > width {
+        badges = format!("{color}{icon}{RESET} {volume}");
+    }
+    if visible_len(&badges) > width {
+        return format!("{color}{icon}{RESET}");
+    }
+    let style = style.name(app);
+    // Reserve room for the artist before adding the optional visualizer name.
+    if visible_len(&badges) + visible_len(style) + 6 + visible_len(&track.channel).min(12) <= width
+    {
+        write!(badges, "{sep}{}{style}{RESET}", theme.bold_fg("magenta")).unwrap();
+    }
+    let remaining = width.saturating_sub(visible_len(&badges) + 3);
+    if remaining >= 4 && !track.channel.is_empty() {
+        let channel = clip(&track.channel, remaining);
+        format!(
+            "{}{channel}{RESET}{sep}{badges}",
+            theme.fg("light_foreground")
+        )
+    } else {
+        badges
+    }
+}
+
+fn progress(theme: &Theme, track: &Track, state: &State, width: usize) -> String {
+    let pos = duration(state.time as u64);
+    let (end, ratio) = if state.duration > 0.0 {
+        (
+            duration(state.duration as u64),
+            (state.time / state.duration).clamp(0.0, 1.0),
+        )
+    } else {
+        (track.duration.clone(), 0.0)
+    };
+    let times = visible_len(&pos) + visible_len(&end);
+    if times + 6 > width {
+        return if times < width {
+            format!("{pos}/{end}")
+        } else {
+            clip(&pos, width)
+        };
+    }
+    let track_width = width - times - 2;
+    let filled = ((track_width - 1) as f64 * ratio) as usize;
+    format!(
+        "{pos} {}{}{}●{}{}{RESET} {end}",
+        theme.bold_fg("accent"),
+        "━".repeat(filled),
+        theme.bold_fg("yellow"),
+        theme.fg("muted"),
+        "─".repeat(track_width - filled - 1)
+    )
+}
+
+fn footer(app: &App, playlist: bool, cols: usize, rows: usize) -> Vec<String> {
+    let width = cols.saturating_sub(2);
+    let space = app.tr("[Space]", "[Espace]", "[Espaço]");
+    let mut controls = vec![
+        (
+            "yellow",
+            space,
+            app.tr("Play/Pause", "Lecture/Pause", "Reproduzir/Pausar"),
+        ),
+        ("yellow", "[←/→]", "±5s"),
+        ("yellow", "[↑/↓]", "Volume"),
+        ("yellow", "[m]", app.tr("Mute", "Muet", "Mudo")),
+        ("magenta", "[v]", app.tr("Style", "Style", "Estilo")),
+    ];
+    if playlist {
+        controls.push((
+            "cyan",
+            "[n/b]",
+            app.tr("Next/Prev", "Suiv./Préc.", "Próx./Ant."),
+        ));
+    }
+    controls.push(("red", "[q]", app.tr("Back", "Retour", "Voltar")));
+    // Try full captions first, then keys alone. Split only between commands.
+    for captions in [true, false] {
+        let items: Vec<_> = controls
+            .iter()
+            .map(|&(color, key, label)| {
+                let color = app.theme.bold_fg(color);
+                if captions {
+                    format!("{color}{key}{RESET} {label}")
+                } else {
+                    format!("{color}{key}{RESET}")
+                }
+            })
+            .collect();
+        let sep = if captions { "  " } else { " " };
+        let line = items.join(sep);
+        if visible_len(&line) <= width {
+            return vec![centered(&line, cols)];
+        }
+        if rows >= 8 {
+            // Pick the most balanced pair that fits the window.
+            let (left, right) = (1..items.len())
+                .map(|i| (items[..i].join(sep), items[i..].join(sep)))
+                .min_by_key(|(a, b)| visible_len(a).max(visible_len(b)))
+                .unwrap();
+            if visible_len(&left).max(visible_len(&right)) <= width {
+                return vec![centered(&left, cols), centered(&right, cols)];
+            }
+        }
+    }
+    vec![centered("[p] [q]", cols)]
 }
 
 #[cfg(test)]
@@ -413,8 +473,10 @@ mod tests {
 
     #[test]
     fn styles_place_the_same_bass_bar_in_different_positions() {
-        let app = App::new();
-        let layout = Layout::new((90, 18));
+        let mut app = App::new();
+        app.lang = "pt";
+        let track = Track::new(&app, &Value::Null, None);
+        let layout = Layout::new(&app, &track, (90, 18));
         assert_eq!(layout.count, 28);
         let mut bars = vec![Bar::default(); layout.count];
         bars[0].levels = [1.0, 0.25];
@@ -438,28 +500,60 @@ mod tests {
     #[test]
     fn resizing_never_scrolls_the_frame() {
         let mut app = App::new();
-        app.lang = "pt";
         let item = obj!("title" => "日本🎬".repeat(80), "channel" => "a".repeat(120));
-        let track = Track::new(&app, &item, Some((1, 20)));
-        for (cols, rows) in [
-            (8, 8),
-            (12, 12),
-            (50, 16),
-            (80, 24),
-            (89, 27),
-            (90, 28),
-            (300, 32),
-        ] {
-            let layout = Layout::new((cols, rows));
-            let bars = vec![Bar::default(); layout.count];
-            for style in [Style::Classic, Style::Stereo, Style::Center] {
-                let frame = layout.render(&app, &track, &State::default(), style, &bars);
-                let occupied = frame
-                    .lines()
-                    .map(|s| visible_len(s).max(1).div_ceil(cols))
-                    .sum::<usize>();
-                assert!(occupied <= rows, "{cols}x{rows} used {occupied} rows");
-                assert!(frame.ends_with("\x1b[?2026l"));
+        let state = State {
+            time: 3600.0,
+            duration: 3600.0,
+            volume: 100,
+            ..State::default()
+        };
+        for lang in ["pt", "en", "fr"] {
+            app.lang = lang;
+            let track = Track::new(&app, &item, Some((1, 20)));
+            for (cols, rows) in [
+                (8, 4),
+                (12, 5),
+                (18, 7),
+                (24, 8),
+                (33, 9),
+                (34, 10),
+                (42, 15),
+                (50, 16),
+                (64, 18),
+                (80, 24),
+                (89, 27),
+                (90, 28),
+                (98, 27),
+                (160, 32),
+                (300, 50),
+                (500, 200),
+            ] {
+                let layout = Layout::new(&app, &track, (cols, rows));
+                let bars = vec![Bar::default(); layout.count];
+                for style in [Style::Classic, Style::Stereo, Style::Center] {
+                    let frame = layout.render(&app, &track, &state, style, &bars);
+                    assert!(frame.ends_with("\x1b[?2026l"));
+                    assert!(frame.lines().count() <= rows);
+                    assert!(frame.contains("[q]"));
+                    for line in frame.lines() {
+                        assert!(visible_len(line) < cols, "{cols}x{rows} {}", clean(line));
+                    }
+                    if boxed(cols, rows) {
+                        let panel: Vec<_> = frame
+                            .lines()
+                            .filter(|s| s.contains(['╭', '│', '╰']))
+                            .map(clean)
+                            .collect();
+                        assert_eq!(panel.len(), 5);
+                        for (line, end) in panel.iter().zip(['╮', '│', '│', '│', '╯']) {
+                            assert_eq!(visible_len(line), cols - 2);
+                            assert!(line.ends_with(end));
+                        }
+                        assert!(panel[0].contains("[1/20]"));
+                        assert!(panel[3].ends_with("● 1:00:00 │"));
+                        assert!(frame.contains("[n/b]") && frame.contains("[v]"));
+                    }
+                }
             }
         }
     }

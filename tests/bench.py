@@ -20,8 +20,8 @@ cfg = home / ".config/omayt"; cfg.mkdir(parents=True)
 (cfg / "watch_history.json").write_text(json.dumps(
     [{"id": v, "title": f"Vídeo {i} \u00e9 bom", "channel": f"Canal {i % 50}", "duration": "10:00"} for i, v in enumerate(ids)]))
 cache = home / ".cache/omayt"; cache.mkdir(parents=True)
-(cache / "last_list.json").write_text(json.dumps(
-    [{"id": v, "title": f"Resultado {i}", "channel": "Canal", "duration": "03:32", "views": "1 mi"} for i, v in enumerate(ids[:300])]))
+results = json.dumps(
+    [{"id": v, "title": f"Resultado {i}", "channel": "Canal", "duration": "03:32", "views": "1 mi"} for i, v in enumerate(ids[:300])])
 lib = home / "Videos/omayt"; lib.mkdir(parents=True)
 for v in ids[:300]:
     (lib / f"Faixa {v} [{v}].mp3").write_bytes(b"\0" * 64)
@@ -40,6 +40,8 @@ cases = [
 ]
 
 def measure(cmd):
+    # Older versions replace the saved search when reading history.
+    (cache / "last_list.json").write_text(results)
     out = []
     for _ in range(runs + 2):
         t = time.perf_counter()

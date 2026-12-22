@@ -1,4 +1,4 @@
-󰗃 omayt v1.7.0 (Rust) — Omarchy YouTube TUI (Menu interactif + Sixel HD + VA-API + Cava)
+󰗃 omayt v1.8.0 (Rust) — Omarchy YouTube TUI (Menu interactif + Sixel HD + VA-API + Cava)
 
 UTILISATION :
   omayt                        Ouvre le menu principal interactif d’omayt

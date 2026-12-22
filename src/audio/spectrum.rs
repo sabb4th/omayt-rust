@@ -1,5 +1,6 @@
 //! Stereo analysis and per-frame motion from CavaVisualizerPlayer.
 use std::f64::consts::TAU;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 pub(super) const RATE: usize = 16_000;
@@ -75,10 +76,11 @@ fn fft(data: &mut [(f64, f64); N]) {
 }
 
 fn magnitudes(samples: &Samples, ch: usize) -> [f64; N / 2 - 1] {
-    let mut data = std::array::from_fn(|i| {
-        let hann = 0.5 * (1.0 - (TAU * i as f64 / (N - 1) as f64).cos());
-        (samples[i][ch] * hann, 0.0)
+    static HANN: OnceLock<[f64; N]> = OnceLock::new();
+    let window = HANN.get_or_init(|| {
+        std::array::from_fn(|i| 0.5 * (1.0 - (TAU * i as f64 / (N - 1) as f64).cos()))
     });
+    let mut data = std::array::from_fn(|i| (samples[i][ch] * window[i], 0.0));
     fft(&mut data);
     std::array::from_fn(|i| {
         let (re, im) = data[i + 1]; // Omit DC.

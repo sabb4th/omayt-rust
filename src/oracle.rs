@@ -1,9 +1,35 @@
 //! Optional cross-language checks. Both renderers read the same isolated fixture.
 use crate::{
     config::{unique, App},
-    terminal::Theme,
+    terminal::{clean, Theme},
 };
 use std::{env, fs, path::PathBuf, process::Command};
+
+// The 1.8 UI deliberately differs in its headings, resume item and controls.
+// Compare only the shared menu artwork and choices, and the spectrum glyphs
+// (adjacent bars in Rust can now share one ANSI color sequence).
+fn comparable(scenario: &str, frame: &str) -> String {
+    if scenario == "music" {
+        return frame
+            .lines()
+            .skip(7)
+            .take(22)
+            .map(|s| clean(s).trim_end().to_owned())
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    frame
+        .lines()
+        .filter(|line| {
+            let text = clean(line);
+            text.contains(['╗', '║', '╝'])
+                || (text.trim_start().starts_with('│')
+                    && text.contains('[')
+                    && !text.contains("[2]"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 pub struct Oracle {
     home: PathBuf,
@@ -60,8 +86,10 @@ yellow = "#ff6a6b"
         let reference: Vec<_> = stdout.split_terminator('\0').collect();
         assert_eq!(reference.len(), frames.len());
         for (n, (expected, actual)) in reference.iter().zip(frames).enumerate() {
-            let expected = expected.replace('\n', "\r\n");
-            if expected != *actual {
+            let expected = comparable(scenario, expected);
+            let actual = comparable(scenario, actual);
+            assert!(!expected.is_empty());
+            if expected != actual {
                 let line = expected
                     .lines()
                     .zip(actual.lines())

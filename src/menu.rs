@@ -4,7 +4,7 @@ use crate::config::{load, App};
 use crate::json::Value;
 use crate::terminal::{installed, pause, Screen};
 use crate::{explorer, library, media, player, youtube};
-use card::centered;
+pub(crate) use card::{centered, Card};
 use std::io::{self, IsTerminal};
 use std::time::{Duration, Instant};
 
@@ -68,13 +68,16 @@ fn choose(
         let dims = screen.size();
         let count = home.len();
         *selected = (*selected).min(count - 1);
-        if previous != Some((dims, *selected)) {
+        let changed = previous != Some((dims, *selected));
+        if changed {
             body = home.render(app, dims, *selected);
             previous = Some((dims, *selected));
         }
-        let mut lines = intro.render(started.elapsed().as_secs_f64(), dims.0, dims.1);
-        lines.extend_from_slice(&body);
-        card::show(&lines, dims)?;
+        if changed || intro::animated(dims.0, dims.1) {
+            let mut lines = intro.render(started.elapsed().as_secs_f64(), dims.0, dims.1);
+            lines.extend_from_slice(&body);
+            card::show(&lines, dims)?;
+        }
         let key = screen.key_timeout(FRAME_PERIOD)?;
         let choice = match key.as_str() {
             "q" | "Q" | "\x1b" | "\x03" | "0" => return Ok(Action::Quit),

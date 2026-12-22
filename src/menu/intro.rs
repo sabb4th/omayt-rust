@@ -19,22 +19,20 @@ pub(super) struct Intro {
     compact: String,
 }
 
+pub(super) fn animated(cols: usize, rows: usize) -> bool {
+    rows >= 27 && cols >= 54
+}
+
 impl Intro {
     pub(super) fn new(theme: &Theme) -> Self {
         let stops = ["cyan", "blue", "accent", "magenta", "red", "yellow", "cyan"]
             .map(|key| theme.rgb(key));
         let red = theme.bold_fg("red");
-        let fg = theme.bold_fg("foreground");
-        let muted = theme.fg("muted");
         let cyan = theme.bold_fg("cyan");
         let accent = theme.bold_fg("accent");
         let version = env!("CARGO_PKG_VERSION");
-        let subtitle = format!(
-            "{red}󰗃{RESET}  {fg}OMARCHY YOUTUBE TUI{RESET} {muted}•{RESET} {cyan}v{version}{RESET}"
-        );
-        let compact = format!(
-            "{red}󰗃{RESET}  {accent}omayt{RESET} {muted}•{RESET} {fg}Omarchy YouTube TUI{RESET} {cyan}v{version}{RESET}"
-        );
+        let subtitle = format!("{cyan}v{version}{RESET}");
+        let compact = format!("{red}󰗃{RESET}  {accent}omayt{RESET} {subtitle}");
         Self {
             stops,
             subtitle,
@@ -72,7 +70,10 @@ impl Intro {
     }
 
     pub(super) fn render(&self, seconds: f64, cols: usize, rows: usize) -> Vec<String> {
-        if rows < 27 || cols < 54 {
+        if rows < 15 || cols < 18 {
+            return Vec::new();
+        }
+        if !animated(cols, rows) {
             return vec![centered(&self.compact, cols)];
         }
         let width = LOGO[0].chars().count();
@@ -145,7 +146,7 @@ mod tests {
             let frame = intro.render(seconds, 100, 28);
             let title = clean(&frame[6]);
             assert!(title.trim_start().starts_with(left));
-            assert!(title.contains("OMARCHY YOUTUBE TUI"));
+            assert!(title.contains(env!("CARGO_PKG_VERSION")));
             assert!(title.ends_with(right));
         }
     }

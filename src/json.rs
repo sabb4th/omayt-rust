@@ -75,6 +75,13 @@ impl Value {
         }
     }
 
+    pub fn take(&mut self, key: &str) -> Self {
+        match self {
+            Self::Object(fields) => fields.remove(key).unwrap_or_default(),
+            _ => Self::Null,
+        }
+    }
+
     pub fn text(&self) -> &str {
         match self {
             Self::Text(s) | Self::Number(s) => s,
@@ -103,6 +110,13 @@ impl Value {
         match self {
             Self::Array(a) => a,
             _ => &[],
+        }
+    }
+
+    pub fn into_list(self) -> Vec<Self> {
+        match self {
+            Self::Array(items) => items,
+            _ => Vec::new(),
         }
     }
 

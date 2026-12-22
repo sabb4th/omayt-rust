@@ -1,4 +1,4 @@
-# Omayt em Rust
+# Omayt 1.8.0 em Rust
 
 Cliente de YouTube para o terminal do Omarchy. O executável `omayt` é escrito em Rust e usa os programas do sistema para consultar o YouTube, reproduzir mídia e ler metadados. A compilação funciona offline e não precisa de crates externas.
 
@@ -39,13 +39,15 @@ omayt "omarchy linux"          # pesquisa
 omayt "@canal/"                # vídeos do canal
 omayt "canal/termo"            # pesquisa dentro do canal
 omayt --lang pt -F views jazz  # idioma desta sessão e filtro inicial
-omayt --no-menu                # explorador e última sessão
+omayt --no-menu                # explorador e última busca
 omayt -H                       # histórico de reprodução
 omayt -b                       # biblioteca local
 omayt --help
 ```
 
 Os filtros disponíveis são `all`, `today`, `week`, `month`, `year`, `views`, `short`, `medium`, `long` e `live`. No menu, use as setas ou `j/k`, os números de 1 a 7, `/` para buscar e `q` para sair. O item 5 aceita links e IDs.
+
+A opção **2** retoma os resultados da última busca, com o filtro e a paginação. Se não houver resultados salvos, ela abre o explorador vazio. A opção **3** mostra o histórico de reprodução. Consultar o histórico pelo menu, por `Ctrl+H` ou por `-H` preserva a última busca. Se uma versão anterior já tiver substituído a busca pelo histórico, faça uma nova busca para ativar a retomada.
 
 | Tela | Atalhos |
 | --- | --- |
@@ -56,7 +58,7 @@ Os filtros disponíveis são `all`, `today`, `week`, `month`, `year`, `views`, `
 
 ### Animações e música
 
-Use uma janela de pelo menos **54 colunas por 27 linhas** para ver o logotipo animado e os dois equalizadores. Janelas menores usam o cabeçalho compacto. Para exibir os ícones, use uma Nerd Font.
+Use uma janela de pelo menos **54 colunas por 27 linhas** para ver o logotipo animado e os dois equalizadores. Em janelas menores, o menu abrevia os nomes e oculta detalhes conforme o espaço disponível. O player ajusta a largura da barra de progresso, agrupa os atalhos em até duas linhas e reserva o espaço restante para o espectro. Abaixo de 12 colunas ou 5 linhas, exibe apenas a saída e o título, se couberem. Para exibir os ícones, use uma Nerd Font.
 
 Abra **4 · Modo música** ou use **Alt+A** em um resultado. O Omayt calcula o espectro estéreo internamente e programa a animação a 60 quadros por segundo, sem precisar instalar o executável `cava`. Use `v` ou Tab para alternar entre barras clássicas, espelho estéreo e graves centralizados. A velocidade das barras acompanha o tempo decorrido e o FPS efetivo depende do terminal. A captura usa primeiro `parec` e tenta `pw-record` se o primeiro falhar. O monitor inclui todos os sons da saída do sistema. Se o monitor ficar sem sinal durante a reprodução, a animação passa a usar ondas simuladas, como no Python.
 
@@ -78,7 +80,7 @@ cargo test --offline --locked
 
 Os testes automatizados usam arquivos temporários e simulam as respostas de rede. Os testes de mídia exigem FFmpeg, ffprobe e yt-dlp instalados e não acessam o YouTube.
 
-Para comparar os quadros ANSI com a implementação Python original e testar o executável em um pseudoterminal, execute os comandos abaixo. A comparação com o Python desconsidera apenas o indicador de versão Rust na linha de status. O teste em pseudoterminal usa Python 3.11 ou posterior, fzf, MPV com saída de áudio nula e um sinal estéreo gerado pelo FFmpeg.
+Para comparar os quadros ANSI com a implementação Python original e testar o executável em um pseudoterminal, execute os comandos abaixo. A comparação com o Python verifica o logotipo animado, as opções que continuam iguais e as barras do espectro. Testes próprios em Rust verificam as novas molduras, os atalhos e os limites de cada janela. O teste em pseudoterminal usa Python 3.11 ou posterior, fzf, MPV com saída de áudio nula e um sinal estéreo gerado pelo FFmpeg.
 
 ```bash
 OMAYT_PYTHON_ORACLE=../omayt/omayt cargo test --offline --locked oracle -- --ignored
@@ -102,7 +104,7 @@ O processo auxiliar Python (`ytdlp_worker.py` / `backend.rs`) foi removido. No u
 
 A única referência restante a `python3` no código-fonte fica no teste opcional `#[cfg(test)]` de comparação visual (`src/oracle.rs`), que não entra no binário de produção.
 
-## Velocidade comparada com a versão Python
+## Velocidade da versão 1.7.0 comparada com a versão Python
 
 Medições feitas com `tests/bench.py`, que cria um `HOME` temporário idêntico para as duas versões: 2000 vídeos no histórico, 300 resultados de busca em cache e 300 arquivos na biblioteca. O `fzf` e o `curl` são substituídos por stubs, portanto nenhuma medição acessa a rede. Cada valor é a mediana de 20 execuções (mais 2 de aquecimento), contando o processo inteiro do início ao fim.
 
@@ -137,7 +139,8 @@ Medições feitas com `tests/bench.py`, que cria um `HOME` temporário idêntico
 - `clean` e `visible_len` pulam a varredura de sequências ANSI quando o texto não contém caracteres de controle.
 - As linhas da TUI são gravadas diretamente no buffer de saída, sem alocar uma `String` temporária por linha.
 - O serializador JSON copia trechos sem escape em bloco e o parser faz busca por byte (com profundidade máxima de 128 para respostas aninhadas do YouTube).
-- Abrir o histórico reaproveita os bytes do arquivo diretamente quando todas as entradas são válidas, sem serializar a lista novamente.
+- Na versão 1.8.0, consultar o histórico apenas lê os dados. O cache de busca reutiliza os resultados em memória e o envio das linhas ao `fzf` evita copiar o texto inteiro.
+- O visualizador calcula a janela de Hann uma vez, reaproveita os gradientes e os atalhos até o próximo redimensionamento e agrupa mudanças de cor na mesma linha. O menu compacto só é redesenhado quando algo muda.
 
 Para repetir a medição localmente (requer o checkout Python em `../omayt/omayt`):
 

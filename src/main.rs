@@ -90,9 +90,21 @@ fn run() -> io::Result<i32> {
         "-F" | "--filter" => explorer::run(&app, &tail.join(" "), filter_index(arg), false, false)?,
         "--internal-prefetch" => preview::prefetch(&app, args),
         "--internal-library-preview" => library::show(&app, arg),
-        "--internal-preview" => preview::video(&app, arg, &tail.join(" ")),
+        "--internal-preview" => {
+            let (history, args) = match args.split_first() {
+                Some((flag, rest)) if flag == "--history" => (true, rest),
+                _ => (false, args),
+            };
+            let (filter, args) = match args {
+                [flag, name, rest @ ..] if flag == "--filter" => (Some(filter_index(name)), rest),
+                _ => (None, args),
+            };
+            if let Some((id, query)) = args.split_first() {
+                preview::video(&app, id, &query.join(" "), filter, history);
+            }
+        }
         "--internal-history" => {
-            let list = explorer::history(&app)?;
+            let list = explorer::history(&app);
             print!(
                 "{}",
                 explorer::rows(
@@ -108,16 +120,14 @@ fn run() -> io::Result<i32> {
             );
         }
         "--internal-search" => {
+            let state = load(&app.cache.join("state.json"));
             let (filter, query) = if arg == "--filter" && !tail.is_empty() {
                 (filter_index(&tail[0]), tail[1..].join(" "))
             } else {
-                (
-                    filter_index(load(&app.cache.join("state.json"))["filter"].text()),
-                    args.join(" "),
-                )
+                (filter_index(state["filter"].text()), args.join(" "))
             };
             let list = if query.is_empty() {
-                explorer::cached(&app, false)
+                explorer::last_search(&app, &state)
             } else {
                 youtube::search(&app, &query, filter, PAGE, &[])?
             };

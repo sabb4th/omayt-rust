@@ -426,7 +426,8 @@ fn readonly_xdg_directories_use_private_temporary_storage() {
         .flatten()
         .find(|e| e.file_name().to_string_lossy().starts_with("omayt-rust-"))
         .unwrap();
-    assert!(storage.path().join("cache/last_list.json").is_file());
+    assert!(storage.path().join("cache/thumbs_hd").is_dir());
+    assert!(!storage.path().join("cache/last_list.json").exists());
     assert_eq!(
         storage.metadata().unwrap().permissions().mode() & 0o777,
         0o700
@@ -585,4 +586,42 @@ esac"#,
     let body = h.read("browse_body");
     assert!(body.contains("\"browseId\":\"UC1234567890123456789012\""));
     assert!(body.contains("\"query\":\"rust\""));
+}
+
+#[test]
+fn history_preserves_search_results_and_pagination() {
+    let h = Home::new();
+    let state = r#"{"mode":"search","query":"jazz","filter":"views","continuation":"next","has_more":true}"#;
+    let list = r#"[{"id":"12345678901","title":"Search item"}]"#;
+    h.write(".cache/omayt/state.json", state);
+    h.write(".cache/omayt/last_list.json", list);
+    h.write(
+        ".config/omayt/watch_history.json",
+        r#"[{"id":"12345678901","title":"Watched item"},{"id":"bad","title":"Invalid"}]"#,
+    );
+    h.select("ctrl-h", "12345678901");
+    h.run(&["-t"], "");
+    assert!(h.read("rows").contains("Watched item"));
+    h.run(&["-H"], "");
+    let history = h.run(&["--internal-history"], "");
+    assert!(history.contains("Watched item") && !history.contains("Invalid"));
+    assert_eq!(h.read(".cache/omayt/state.json"), state);
+    assert_eq!(h.read(".cache/omayt/last_list.json"), list);
+    let preview = h.run(
+        &[
+            "--internal-preview",
+            "--history",
+            "--filter",
+            "all",
+            "12345678901",
+        ],
+        "",
+    );
+    assert!(preview.contains("Watched item"));
+    h.run(&["-t"], "");
+    assert!(h.read("rows").contains("Search item") && h.read("rows").contains("__MORE__"));
+    h.write(".cache/omayt/state.json", r#"{"mode":"history"}"#);
+    h.run(&["-t"], "");
+    assert!(!h.read("rows").contains("12345678901"));
+    assert!(h.run(&["--internal-history"], "").contains("Watched item"));
 }

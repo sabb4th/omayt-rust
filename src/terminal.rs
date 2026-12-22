@@ -536,10 +536,10 @@ impl Picker<'_> {
         }
         let mut child = fzf.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
         let mut pipe = child.stdin.take().unwrap();
-        let data = rows.as_bytes().to_vec();
-        let writer = std::thread::spawn(move || pipe.write_all(&data));
-        let output = child.wait_with_output()?;
-        let _ = writer.join();
+        let output = std::thread::scope(|scope| {
+            scope.spawn(move || pipe.write_all(rows.as_bytes()));
+            child.wait_with_output()
+        })?;
         if !output.status.success() || output.stdout.is_empty() {
             return Ok(None);
         }

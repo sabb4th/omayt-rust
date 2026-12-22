@@ -370,7 +370,7 @@ impl App {
 
     pub fn record(&self, video: &Value) -> io::Result<()> {
         let path = self.config.join("watch_history.json");
-        let mut list = load(&path).list().to_vec();
+        let mut list = load(&path).into_list();
         list.retain(|v| v["id"] != video["id"]);
         let mut entry = video.clone();
         entry.set("watched_at", timestamp());
@@ -381,7 +381,7 @@ impl App {
 
     pub fn record_query(&self, query: &str) -> io::Result<()> {
         let path = self.config.join("search_history.json");
-        let mut list = load(&path).list().to_vec();
+        let mut list = load(&path).into_list();
         let lower = query.to_lowercase();
         list.retain(|v| v.text().to_lowercase() != lower);
         list.insert(0, query.into());

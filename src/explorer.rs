@@ -1,56 +1,26 @@
-use crate::config::{load, save, App};
+use crate::config::{load, App};
 use crate::json::Value;
 use crate::terminal::{clean, clip, copy, input, pause, visible_len, Picker, RESET};
 use crate::{library, media, menu, player, preview, youtube};
 use std::io;
 use youtube::{display_duration, filter_index, labels, valid_id, watch_url, FILTERS, PAGE};
 
-pub fn cached(app: &App, history: bool) -> Vec<Value> {
-    let mut list = if history {
-        Value::Null
-    } else {
-        load(&app.cache.join("last_list.json"))
-    };
-    if list.list().is_empty() {
-        list = load(&app.config.join("watch_history.json"));
-    }
-    list.list()
-        .iter()
-        .filter(|item| valid_id(item["id"].text()))
-        .cloned()
-        .collect()
+fn valid_videos(list: Value) -> Vec<Value> {
+    let mut videos = list.into_list();
+    videos.retain(|item| valid_id(item["id"].text()));
+    videos
 }
 
-pub fn history(app: &App) -> io::Result<Vec<Value>> {
-    let source = app.config.join("watch_history.json");
-    let bytes = std::fs::read(&source).unwrap_or_default();
-    let all = Value::parse(&bytes).unwrap_or_default();
-    let total = all.list().len();
-    let list: Vec<Value> = match all {
-        Value::Array(items) => items
-            .into_iter()
-            .filter(|item| valid_id(item["id"].text()))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let dest = app.cache.join("last_list.json");
-    if total > 0 && list.len() == total {
-        // Every entry is valid: reuse the bytes instead of serializing again.
-        crate::config::atomic(&dest, &bytes)?;
-    } else {
-        save(&dest, &Value::Array(list.clone()))?;
+pub fn last_search(app: &App, state: &Value) -> Vec<Value> {
+    // Older versions also stored the watch history in last_list.json.
+    if state["mode"].text() == "history" {
+        return Vec::new();
     }
-    Ok(list)
+    valid_videos(load(&app.cache.join("last_list.json")))
 }
 
-fn open_history(app: &App, filter: usize) -> io::Result<Vec<Value>> {
-    let list = history(app)?;
-    save(
-        &app.cache.join("state.json"),
-        &obj!("mode" => "history", "query" => "", "filter" => FILTERS[filter],
-        "count" => list.len(), "limit" => 0usize, "has_more" => false),
-    )?;
-    Ok(list)
+pub fn history(app: &App) -> Vec<Value> {
+    valid_videos(load(&app.config.join("watch_history.json")))
 }
 
 pub fn filter_short(app: &App, filter: usize) -> &'static str {
@@ -170,6 +140,7 @@ struct Search {
     subquery: String,
     filter: usize,
     last: bool,
+    history: bool,
     end: bool,
     empty_note: String,
 }
@@ -222,8 +193,10 @@ impl Search {
     }
 
     fn label(&self, app: &App, music: bool, count: usize) -> String {
-        let theme = app.tr("Theme:", "Thème :", "Tema:");
-        let mut label = format!("󰗃 omayt • Omarchy YouTube TUI [{theme} {}", app.theme.name);
+        let mut label = String::from("󰗃 omayt");
+        if self.history {
+            label.push_str(app.tr(" • History", " • Historique", " • Histórico"));
+        }
         if music {
             label.push_str(app.tr(" • Music Mode", " • Mode musique", " • Modo música"));
         }
@@ -242,7 +215,6 @@ impl Search {
                 filter_short(app, self.filter)
             ));
         }
-        label.push(']');
         label
     }
 
@@ -415,40 +387,29 @@ fn browse(
     let mut limit = PAGE;
     let mut more = false;
     let mut videos = if start_history {
+        search.history = true;
         search.empty_note = history_label.into();
-        open_history(app, filter)?
+        history(app)
     } else if search.query.is_empty() {
-        let mut state = load(&state_path);
-        let list = load(&app.cache.join("last_list.json"));
-        if filter != 0 {
-            state.set("filter", FILTERS[filter]);
-            save(&state_path, &state)?;
-        }
-        if list.list().is_empty() {
-            let recent = cached(app, true);
-            if !recent.is_empty() {
-                search.empty_note = app
-                    .tr("Recent History", "Historique récent", "Histórico recente")
-                    .into();
-            }
-            recent
-        } else {
+        let state = load(&state_path);
+        let list = last_search(app, &state);
+        if !list.is_empty() {
             search = Search::new(
                 state["query"].text(),
-                filter_index(state["filter"].text()),
+                if filter == 0 {
+                    filter_index(state["filter"].text())
+                } else {
+                    filter
+                },
                 &state,
             );
             search.last = true;
             limit = (state["limit"].num() as usize)
-                .max(list.list().len())
+                .max(list.len())
                 .clamp(PAGE, 100_000);
             more = !search.query.is_empty() && state["has_more"] != Value::Bool(false);
-            list.list()
-                .iter()
-                .filter(|v| valid_id(v["id"].text()))
-                .cloned()
-                .collect()
         }
+        list
     } else {
         search_status(app, &search.query, filter);
         let list = youtube::search(app, &search.query, filter, limit, &[])?;
@@ -470,7 +431,11 @@ fn browse(
                 "Rechercher sur YouTube",
                 "Buscar no YouTube",
             ),
-            preview: "--internal-preview {1} {q}",
+            preview: &format!(
+                "--internal-preview {}--filter {} {{1}} {{q}}",
+                if search.history { "--history " } else { "" },
+                FILTERS[search.filter]
+            ),
         };
         let note = search.note(app, videos.len());
         let Some(choice) = picker.run(app, &rows(app, &videos, &note, more))? else {
@@ -495,9 +460,6 @@ fn browse(
                 }
                 if typed.is_empty() {
                     search.filter = new_filter;
-                    let mut state = load(&state_path);
-                    state.set("filter", FILTERS[new_filter]);
-                    save(&state_path, &state)?;
                     search.empty_note = format!(
                         "{} {}",
                         app.tr("Filter:", "Filtre :", "Filtro:"),
@@ -507,10 +469,11 @@ fn browse(
                 }
             }
             _ if key == "ctrl-h" || (choice.id == "__HISTORY__" && typed.is_empty()) => {
-                videos = open_history(app, search.filter)?;
+                videos = history(app);
                 preview::background(app, &videos);
                 search = Search {
                     filter: search.filter,
+                    history: true,
                     empty_note: history_label.into(),
                     ..Search::default()
                 };
@@ -642,9 +605,10 @@ mod tests {
             search.note(&app, 1),
             "Canal: Exemplo / teste (@ex/teste) • 1 vídeo • [Filtro: Curtos] (fim)"
         );
-        assert!(search
-            .label(&app, true, 1)
-            .ends_with(" • Modo música • Canal: Exemplo (1) • Filtro: Curtos]"));
+        assert_eq!(
+            search.label(&app, true, 1),
+            "󰗃 omayt • Modo música • Canal: Exemplo (1) • Filtro: Curtos"
+        );
         assert_eq!(search.header(&app, true, false, true), "Enter:󰎆 Reproduzir Cava │ Ctrl-S:Buscar │ Alt-F:󰈲 Curtos │ Alt-A:󰎆 Cava │ Alt-D:Baixar │ Ctrl-B:Biblioteca │ Ctrl-H:Histórico │ Esc:Menu");
     }
 }

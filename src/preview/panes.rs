@@ -214,14 +214,14 @@ fn views(video: &Value) -> String {
     text
 }
 
-pub fn video(app: &App, id: &str, query: &str) {
+pub fn video(app: &App, id: &str, query: &str, filter: Option<usize>, history: bool) {
     let pane = Pane::new(app);
     if id == "__MORE__" {
         more(app, &pane, &clean(query.trim()));
         return;
     }
     if !valid_id(id) {
-        search(app, &pane, &clean(query.trim()));
+        search(app, &pane, &clean(query.trim()), filter);
         return;
     }
     let Pane {
@@ -234,17 +234,22 @@ pub fn video(app: &App, id: &str, query: &str) {
         sep,
         ..
     } = &pane;
-    let mut video = Value::Null;
-    for file in [
+    let mut files = [
         app.cache.join("last_list.json"),
         app.config.join("watch_history.json"),
-    ] {
-        let list = load(&file);
-        if let Some(found) = list.list().iter().find(|item| item["id"].text() == id) {
-            video = found.clone();
-            break;
-        }
+    ];
+    if history {
+        files.reverse();
     }
+    let mut video = files
+        .iter()
+        .find_map(|path| {
+            load(path)
+                .into_list()
+                .into_iter()
+                .find(|item| item["id"].text() == id)
+        })
+        .unwrap_or_default();
     if video == Value::Null {
         video = load(&app.cache.join("videos_db.json"))[id].clone();
     }
@@ -374,7 +379,7 @@ fn more(app: &App, pane: &Pane, query: &str) {
     );
 }
 
-fn search(app: &App, pane: &Pane, query: &str) {
+fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
     let Pane {
         accent,
         fg,
@@ -390,9 +395,10 @@ fn search(app: &App, pane: &Pane, query: &str) {
     } = pane;
     let recent = load(&app.config.join("search_history.json"));
     let watched = load(&app.config.join("watch_history.json")).list().len();
-    let filter = filter_index(load(&app.cache.join("state.json"))["filter"].text());
+    let filter = filter
+        .unwrap_or_else(|| filter_index(load(&app.cache.join("state.json"))["filter"].text()));
     let version = env!("CARGO_PKG_VERSION");
-    println!("\n {red}󰗃{RESET} {accent}omayt • Omarchy YouTube TUI{RESET} {muted}(v{version}){RESET}\n {sep}");
+    println!("\n {red}󰗃{RESET} {accent}omayt{RESET} {muted}(v{version}){RESET}\n {sep}");
     if query.is_empty() {
         println!(
             "\n {cyan}  {}{RESET}",

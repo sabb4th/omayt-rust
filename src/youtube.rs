@@ -561,22 +561,19 @@ pub fn search(
     let now_ts = now();
     let mut cache_db = load(&cache_path);
     {
-        let cached = &cache_db[cache_key.as_str()];
+        let mut cached = cache_db.take(&cache_key);
         let cached_at = cached["cached_at"].num();
         if cached_at > 0
             && now_ts.saturating_sub(cached_at) < SEARCH_CACHE_TTL
+            && !cached["list"].list().is_empty()
             && cached["list"].list().len() >= previous.len()
         {
-            let list = cached["list"].list().to_vec();
             if previous.is_empty() {
                 app.record_query(query)?;
             }
-            save(
-                &app.cache.join("last_list.json"),
-                &Value::Array(list.clone()),
-            )?;
+            save(&app.cache.join("last_list.json"), &cached["list"])?;
             save(&app.cache.join("state.json"), &cached["state"])?;
-            return Ok(list);
+            return Ok(cached.take("list").into_list());
         }
     }
 
@@ -588,7 +585,11 @@ pub fn search(
         try_innertube = ok_it && !chan["id"].text().is_empty();
     }
     let cid = chan["id"].text();
-    let prev_state = load(&app.cache.join("state.json"));
+    let prev_state = if previous.is_empty() {
+        Value::Null
+    } else {
+        load(&app.cache.join("state.json"))
+    };
     let can_continue = !previous.is_empty()
         && prev_state["engine"].text() == "innertube"
         && prev_state["query"].text() == query
@@ -597,7 +598,7 @@ pub fn search(
         let t = prev_state["continuation"].text();
         if t.is_empty() {
             // Previous InnerTube search already reached the end.
-            let mut state = prev_state.clone();
+            let mut state = prev_state;
             state.set("has_more", false);
             save(&app.cache.join("state.json"), &state)?;
             return Ok(previous.to_vec());
@@ -657,7 +658,10 @@ pub fn search(
     if previous.is_empty() {
         app.record_query(query)?;
     }
-    if !list.is_empty() {
+    let results = Value::Array(list);
+    save(&app.cache.join("last_list.json"), &results)?;
+    save(&app.cache.join("state.json"), &state)?;
+    if !results.list().is_empty() {
         if let Value::Object(map) = &mut cache_db {
             map.retain(|_, v| now_ts.saturating_sub(v["cached_at"].num()) < SEARCH_CACHE_TTL);
             while map.len() >= SEARCH_CACHE_MAX {
@@ -668,18 +672,14 @@ pub fn search(
             &cache_key,
             obj!(
                 "cached_at" => now_ts,
-                "list" => Value::Array(list.clone()),
-                "state" => state.clone(),
+                "list" => results,
+                "state" => state,
             ),
         );
         let _ = save(&cache_path, &cache_db);
+        return Ok(cache_db.take(&cache_key).take("list").into_list());
     }
-    save(
-        &app.cache.join("last_list.json"),
-        &Value::Array(list.clone()),
-    )?;
-    save(&app.cache.join("state.json"), &state)?;
-    Ok(list)
+    Ok(Vec::new())
 }
 
 #[cfg(test)]

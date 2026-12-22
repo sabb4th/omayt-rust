@@ -1,6 +1,6 @@
 # Local build from the Rust checkout one directory above this recipe.
 pkgname=omayt-rust
-pkgver=1.7.0
+pkgver=1.8.0
 pkgrel=1
 pkgdesc='YouTube client for the Omarchy terminal, written in Rust'
 arch=('x86_64' 'aarch64')

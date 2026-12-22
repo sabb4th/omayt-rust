@@ -121,9 +121,13 @@ impl State {
                 Err(e) => return e.kind() == io::ErrorKind::WouldBlock,
             };
             self.pending.extend_from_slice(&buf[..n]);
-            while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
-                let line: Vec<_> = self.pending.drain(..=end).collect();
-                if let Ok(v) = Value::parse(&line) {
+            let mut consumed = 0;
+            for line in self.pending.split_inclusive(|b| *b == b'\n') {
+                if !line.ends_with(b"\n") {
+                    break;
+                }
+                consumed += line.len();
+                if let Ok(v) = Value::parse(line) {
                     let data = &v["data"];
                     match (v["name"].text(), data) {
                         ("time-pos", Value::Number(t)) => self.time = t.parse().unwrap_or_default(),
@@ -137,6 +141,7 @@ impl State {
                     }
                 }
             }
+            self.pending.drain(..consumed);
         }
     }
 }
@@ -199,7 +204,7 @@ pub fn play(
     let track = Track::new(app, item, playlist);
     let mut style = Style::Classic;
     let mut dims = screen.size();
-    let mut layout = Layout::new(dims);
+    let mut layout = Layout::new(app, &track, dims);
     let mut visualizer = Visualizer::new();
     let mut last_frame = Instant::now();
     let mut deadline = last_frame + FRAME_PERIOD;
@@ -252,7 +257,7 @@ pub fn play(
         let current = screen.size();
         if dims != current {
             dims = current;
-            layout = Layout::new(dims);
+            layout = Layout::new(app, &track, dims);
         }
         let input = samples.lock().unwrap().latest(Instant::now());
         let now = SystemTime::now()

@@ -2,16 +2,13 @@
 use crate::terminal::{clip, clip_ansi, visible_len, Theme, RESET};
 use std::io::{self, Write};
 
-pub(super) fn centered(text: &str, width: usize) -> String {
+pub(crate) fn centered(text: &str, width: usize) -> String {
     let pad = " ".repeat(width.saturating_sub(visible_len(text)) / 2);
     format!("{pad}{text}")
 }
 
 pub(super) fn frame(lines: &[String], (cols, rows): (usize, usize)) -> String {
-    // Match the leading newline after the Python renderer's cursor-home. Avoid
-    // scrolling the entire frame on terminals with no spare line at the bottom.
-    let offset = rows.saturating_sub(lines.len()) / 2 + 1;
-    let top = offset.min(rows.saturating_sub(lines.len() + 1));
+    let top = rows.saturating_sub(lines.len()) / 2;
     let mut frame = String::from("\x1b[?2026h\x1b[H");
     if top > 0 {
         frame.push_str(&"\x1b[K\r\n".repeat(top));
@@ -26,7 +23,7 @@ pub(super) fn frame(lines: &[String], (cols, rows): (usize, usize)) -> String {
         .min(lines.len().saturating_sub(rows));
     for (i, line) in lines.iter().skip(first).take(rows).enumerate() {
         if !line.is_empty() {
-            frame.push_str(&clip_ansi(line, cols));
+            frame.push_str(&clip_ansi(line, cols.saturating_sub(1)));
         }
         frame.push_str("\x1b[K");
         if i + top + 1 < rows {
@@ -50,7 +47,7 @@ pub(super) enum Badge<'a> {
     None,
 }
 
-pub(super) struct Card<'a> {
+pub(crate) struct Card<'a> {
     pub inner: usize,
     pub selection: String,
     theme: &'a Theme,
@@ -63,7 +60,10 @@ pub(super) struct Card<'a> {
 
 impl<'a> Card<'a> {
     pub fn new(theme: &'a Theme, cols: usize, min: usize, max: usize, color: &str) -> Self {
-        let width = cols.saturating_sub(4).clamp(min, max).min(cols);
+        let width = cols
+            .saturating_sub(4)
+            .clamp(min, max)
+            .min(cols.saturating_sub(2));
         let (highlight, blend) = match color {
             "magenta" => ("magenta", 0.18),
             "green" | "blue" => (color, 0.16),
@@ -129,7 +129,7 @@ impl<'a> Card<'a> {
         self.row(text, &self.selection.clone());
     }
 
-    pub fn choice(
+    pub(super) fn choice(
         &mut self,
         key: usize,
         icon: &str,
@@ -142,11 +142,17 @@ impl<'a> Card<'a> {
         let bg = &self.selection;
         let right = match badge {
             Badge::Text(s) => {
-                let s = clip(s, self.inner.saturating_sub(24));
-                if selected {
-                    format!("\x1b[22m{}{s} ", t.fg(color))
+                // Keep the label readable before allocating space to optional badges.
+                let room = self.inner.saturating_sub(visible_len(label) + 13);
+                if room < visible_len(s) && room < 10 {
+                    String::new()
                 } else {
-                    format!("{}{s}{RESET} ", t.fg("dark_foreground"))
+                    let s = clip(s, room);
+                    if selected {
+                        format!("\x1b[22m{}{s} ", t.fg(color))
+                    } else {
+                        format!("{}{s}{RESET} ", t.fg("dark_foreground"))
+                    }
                 }
             }
             Badge::Filter(checked) => {
@@ -164,14 +170,17 @@ impl<'a> Card<'a> {
             Badge::None => String::new(),
         };
         let space = self.inner.saturating_sub(visible_len(&right));
-        let label = if visible_len(label) + 12 > space && matches!(badge, Badge::Text(_)) {
-            clip(label, space.saturating_sub(16).max(10))
-        } else {
-            clip(label, space.saturating_sub(12))
-        };
+        let compact = self.inner < 36;
+        let prefix = if compact { 8 } else { 11 };
+        let label = clip(
+            label,
+            space.saturating_sub(prefix + usize::from(!right.is_empty())),
+        );
+        let gap_after_icon = if compact { "" } else { "  " };
+        let icon = if compact { "" } else { icon };
         let left = if selected {
             format!(
-                "{}┃ ❯{bg} {}[{key}]{bg} {}{icon}  {}{label}",
+                "{}┃ ❯{bg} {}[{key}]{bg} {}{icon}{gap_after_icon}{}{label}",
                 self.heading,
                 t.bold_fg("yellow"),
                 t.bold_fg(color),
@@ -189,7 +198,7 @@ impl<'a> Card<'a> {
                 "light_foreground"
             });
             format!(
-                "    {}[{key}]{RESET} {icon_color}{icon}{RESET}  {fg}{label}{RESET}",
+                "    {}[{key}]{RESET} {icon_color}{icon}{RESET}{gap_after_icon}{fg}{label}{RESET}",
                 self.muted
             )
         };
