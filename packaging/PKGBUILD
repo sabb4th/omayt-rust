@@ -37,6 +37,8 @@ package() {
     install -Dm755 "$srcdir/build/release/omayt" "$pkgdir/usr/bin/omayt"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 README.pt-BR.md "$pkgdir/usr/share/doc/$pkgname/README.pt-BR.md"
+    install -Dm644 README.fr.md "$pkgdir/usr/share/doc/$pkgname/README.fr.md"
     install -Dm644 omayt.desktop "$pkgdir/usr/share/applications/omayt.desktop"
     install -Dm644 omayt.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/omayt.png"
     for style in papercraft arcade; do
