@@ -23,7 +23,7 @@
 
 ---
 
-## 🚀 Começo rápido
+## 󰓅 Começo rápido
 
 ```bash
 git clone https://github.com/sabb4th/omayt.git && cd omayt && ./install.sh
@@ -35,7 +35,7 @@ omayt -b                   # abre a Biblioteca de downloads
 
 ---
 
-## 🎨 Temas do Omarchy
+## 󰏘 Temas do Omarchy
 
 O menu, o `fzf`, o painel de prévia e o visualizador Cava acompanham o tema ativo do Omarchy. O `omayt` lê `~/.local/state/omarchy/current/theme/colors.toml` ao iniciar.
 
@@ -48,7 +48,7 @@ O menu, o `fzf`, o painel de prévia e o visualizador Cava acompanham o tema ati
 
 ---
 
-## ✨ Destaques
+## 󰓎 Destaques
 
 - **Zero chave de API, zero crates externas:** Um único binário nativo em Rust (`#![forbid(unsafe_code)]`, compilação offline) consultando a InnerTube do YouTube ao lado de `fzf`, `mpv`, `ffmpeg`, `curl` e `yt-dlp`.
 - **Thumbnails HD (Sixel / Kitty):** Prefetch paralelo com cache `.sixel` em disco (Foot) e `kitten icat` (Kitty/Ghostty), com fallback `chafa`.
@@ -59,7 +59,7 @@ O menu, o `fzf`, o painel de prévia e o visualizador Cava acompanham o tema ati
 
 ---
 
-## 📦 Instalação
+## 󰏖 Instalação
 
 **Dependências (Omarchy / Arch Linux):**
 
@@ -74,7 +74,7 @@ omarchy pkg add rust fzf yt-dlp mpv ffmpeg curl
 
 ---
 
-## ⌨️ Atalhos essenciais
+## 󰌌 Atalhos essenciais
 
 | Contexto | Tecla | Ação |
 | :--- | :--- | :--- |
@@ -89,7 +89,7 @@ omarchy pkg add rust fzf yt-dlp mpv ffmpeg curl
 
 ---
 
-## 🚀 CLI & armazenamento local
+## 󰆍 CLI & armazenamento local
 
 ```bash
 omayt --filter views "omarchy linux"   # busca já filtrada
@@ -104,7 +104,7 @@ omayt --fix-ytdlp                      # aplica otimizações globais no yt-dlp 
 
 ---
 
-## 🆕 O que há de novo na v2.0.0
+## 󰎔 O que há de novo na v2.0.0
 
 A versão 2.0 substitui a implementação anterior em Python por um executável nativo escrito em Rust (edição 2021, MSRV 1.75), compilado offline apenas com a biblioteca padrão (`#![forbid(unsafe_code)]`, sem crates externas). Esta versão assume integralmente o projeto e mantém compatibilidade de leitura e escrita com os arquivos já existentes em `~/.config/omayt`, `~/.cache/omayt` e `~/Videos/omayt`.
 
@@ -161,7 +161,7 @@ No modo música (`[4]` ou `Alt+A`), o motor FFT Radix-2 estéreo em Rust pré-ca
 
 ---
 
-## 📄 Licença
+## 󰈔 Licença
 
 [MIT](./LICENSE)
 

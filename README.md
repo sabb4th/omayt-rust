@@ -23,7 +23,7 @@
 
 ---
 
-## 🚀 Quick start
+## 󰓅 Quick start
 
 ```bash
 git clone https://github.com/sabb4th/omayt.git && cd omayt && ./install.sh
@@ -35,7 +35,7 @@ omayt -b                   # open the Downloads Library
 
 ---
 
-## 🎨 Omarchy themes
+## 󰏘 Omarchy themes
 
 The menu, `fzf`, preview pane and Cava visualizer follow your active Omarchy theme. `omayt` reads `~/.local/state/omarchy/current/theme/colors.toml` at startup.
 
@@ -48,7 +48,7 @@ The menu, `fzf`, preview pane and Cava visualizer follow your active Omarchy the
 
 ---
 
-## ✨ Highlights
+## 󰓎 Highlights
 
 - **Zero API key, zero external crates:** Single native Rust binary (`#![forbid(unsafe_code)]`, offline build) talking directly to YouTube InnerTube alongside `fzf`, `mpv`, `ffmpeg`, `curl` and `yt-dlp`.
 - **HD thumbnails (Sixel / Kitty):** Parallel prefetch with cached `.sixel` encoding (Foot) and `kitten icat` (Kitty/Ghostty), plus `chafa` fallback.
@@ -59,7 +59,7 @@ The menu, `fzf`, preview pane and Cava visualizer follow your active Omarchy the
 
 ---
 
-## 📦 Installation
+## 󰏖 Installation
 
 **Dependencies (Omarchy / Arch Linux):**
 
@@ -74,7 +74,7 @@ omarchy pkg add rust fzf yt-dlp mpv ffmpeg curl
 
 ---
 
-## ⌨️ Essential shortcuts
+## 󰌌 Essential shortcuts
 
 | Context | Key | Action |
 | :--- | :--- | :--- |
@@ -89,7 +89,7 @@ omarchy pkg add rust fzf yt-dlp mpv ffmpeg curl
 
 ---
 
-## 🚀 CLI & local storage
+## 󰆍 CLI & local storage
 
 ```bash
 omayt --filter views "omarchy linux"   # filtered search
@@ -104,7 +104,7 @@ omayt --fix-ytdlp                      # apply global yt-dlp & mpv VA-API config
 
 ---
 
-## 🆕 What's new in v2.0.0
+## 󰎔 What's new in v2.0.0
 
 Version 2.0 replaces the previous Python implementation with a native executable written in Rust (2021 edition, MSRV 1.75), compiled offline using only the Rust standard library (`#![forbid(unsafe_code)]`, zero external crates). This release takes over the entire project while preserving full read/write compatibility with existing files in `~/.config/omayt`, `~/.cache/omayt` and `~/Videos/omayt`.
 
@@ -161,6 +161,6 @@ In music mode (`[4]` or `Alt+A`), the native Rust Radix-2 stereo FFT precomputes
 
 ---
 
-## 📄 License
+## 󰈔 License
 
 [MIT](./LICENSE)
