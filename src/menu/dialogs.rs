@@ -1,7 +1,7 @@
 use super::card::{shortcuts, Badge, Card};
 use super::{modal, Action};
 use crate::config::{load, App};
-use crate::terminal::{clean, clip, visible_len, Screen, RESET};
+use crate::terminal::{clean, clip, installed, visible_len, Screen, RESET};
 use crate::youtube::{self, labels, FILTERS};
 use std::io::{self, IsTerminal};
 use std::process::Command;
@@ -86,12 +86,84 @@ fn filter_lines(app: &App, cols: usize, current: usize, selected: usize) -> Vec<
     card.finish()
 }
 
+fn is_combining_or_modifier(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036f
+            | 0x1ab0..=0x1aff
+            | 0x1dc0..=0x1dff
+            | 0x200d
+            | 0x20d0..=0x20ff
+            | 0xfe00..=0xfe0f
+            | 0xfe20..=0xfe2f
+            | 0x1f3fb..=0x1f3ff
+    )
+}
+
+fn is_regional_indicator(ch: char) -> bool {
+    matches!(ch as u32, 0x1f1e6..=0x1f1ff)
+}
+
+fn pop_grapheme(text: &mut String) {
+    loop {
+        let Some(ch) = text.pop() else {
+            return;
+        };
+        if is_combining_or_modifier(ch) {
+            continue;
+        }
+        if is_regional_indicator(ch) && text.chars().next_back().is_some_and(is_regional_indicator)
+        {
+            text.pop();
+        }
+        if text.ends_with('\u{200d}') {
+            text.pop();
+            continue;
+        }
+        break;
+    }
+}
+
+fn delete_last_word(text: &mut String) {
+    while text.ends_with(char::is_whitespace) {
+        text.pop();
+    }
+    while text.chars().next_back().is_some_and(|c| !c.is_whitespace()) {
+        pop_grapheme(text);
+    }
+}
+
+fn read_clipboard_text() -> Option<String> {
+    let args: &[&str] = if installed("wl-paste") {
+        &["0.5s", "wl-paste", "--no-newline"]
+    } else if installed("xclip") {
+        &["0.5s", "xclip", "-o", "-selection", "clipboard"]
+    } else {
+        return None;
+    };
+    Command::new("timeout")
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            clean(&String::from_utf8_lossy(&o.stdout).replace(['\r', '\n', '\t'], " "))
+                .trim()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+}
+
 pub(super) fn edit(text: &mut String, key: &str) -> bool {
     match key {
         "\x15" => text.clear(),
-        "\x7f" | "\x08" => {
-            text.pop();
+        "\x17" | "\x1b\x7f" | "\x1b\x08" => delete_last_word(text),
+        "\x16" => {
+            if let Some(pasted) = read_clipboard_text() {
+                text.push_str(&pasted);
+            }
         }
+        "\x7f" | "\x08" | "\x1b[3~" => pop_grapheme(text),
         _ if key.chars().count() == 1 && !key.starts_with(char::is_control) => text.push_str(key),
         _ => return false,
     }
@@ -401,15 +473,12 @@ impl Link {
     }
 }
 
+fn paste_clipboard() -> Option<String> {
+    read_clipboard_text().filter(|s| youtube::extract_id(s).is_some())
+}
+
 pub(super) fn link(app: &App, screen: &mut Screen) -> io::Result<Option<Action>> {
-    let url = Command::new("timeout")
-        .args(["0.5s", "wl-paste", "--no-newline"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| clean(String::from_utf8_lossy(&o.stdout).trim()))
-        .filter(|s| youtube::extract_id(s).is_some())
-        .unwrap_or_default();
+    let url = paste_clipboard().unwrap_or_default();
     let mut link = Link {
         clipboard: !url.is_empty(),
         url,
@@ -465,6 +534,18 @@ mod tests {
         search.input("\x15");
         assert!(search.action().is_none());
         assert_eq!(search.cursor, 0);
+    }
+
+    #[test]
+    fn word_deletion_and_grapheme_safe_backspace() {
+        let mut s = String::from("música 🇧🇷");
+        assert!(edit(&mut s, "\x7f"));
+        assert_eq!(s, "música ");
+        s.push_str("e\u{301} bom");
+        assert!(edit(&mut s, "\x17"));
+        assert_eq!(s, "música e\u{301} ");
+        assert!(edit(&mut s, "\x1b\x7f"));
+        assert_eq!(s, "música ");
     }
 
     #[test]

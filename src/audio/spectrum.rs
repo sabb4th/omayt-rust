@@ -51,15 +51,23 @@ impl Monitor {
 }
 
 fn fft(data: &mut [(f64, f64); N]) {
+    static TWIDDLES: OnceLock<[(f64, f64); 9]> = OnceLock::new();
+    let twiddles = TWIDDLES.get_or_init(|| {
+        std::array::from_fn(|stage| {
+            let len = 2usize << stage;
+            (-TAU / len as f64).sin_cos()
+        })
+    });
     for i in 0..N {
         let j = i.reverse_bits() >> (usize::BITS - N.trailing_zeros());
         if i < j {
             data.swap(i, j);
         }
     }
+    let mut stage = 0;
     let mut len = 2;
     while len <= N {
-        let (sin, cos) = (-TAU / len as f64).sin_cos();
+        let (sin, cos) = twiddles[stage];
         for block in data.chunks_exact_mut(len) {
             let (left, right) = block.split_at_mut(len / 2);
             let (mut re, mut im) = (1.0, 0.0);
@@ -71,6 +79,7 @@ fn fft(data: &mut [(f64, f64); N]) {
                 (re, im) = (re * cos - im * sin, re * sin + im * cos);
             }
         }
+        stage += 1;
         len *= 2;
     }
 }

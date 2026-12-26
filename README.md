@@ -1,10 +1,42 @@
-# Omayt 1.8.0 em Rust
+# Omayt 2.0
 
-Cliente de YouTube para o terminal do Omarchy. O executável `omayt` é escrito em Rust e usa os programas do sistema para consultar o YouTube, reproduzir mídia e ler metadados. A compilação funciona offline e não precisa de crates externas.
+Cliente de YouTube para o terminal do Omarchy, reescrito integralmente em Rust. O executável `omayt` consulta a API InnerTube do YouTube diretamente para buscas, canais e resolução de streams, usa `mpv` e `ffmpeg` para reprodução e mídia local, compila offline sem crates externas e proíbe blocos `unsafe`.
 
-**[Benchmarks](#benchmarks)** · [Ícones](#ícones) · [Uso](#uso) · [Como reproduzir](#como-reproduzir)
+**[O que há de novo no 2.0](#o-que-há-de-novo-no-omayt-20)** · **[Benchmarks](#benchmarks)** · [Ícones](#ícones) · [Uso](#uso) · [Como reproduzir](#como-reproduzir)
 
-Na comparação com o Python em **80 colunas por 24 linhas**, o menu do Rust 1.8.0 apareceu em **4,51 ms** e o da versão Python em **119,06 ms**. A memória residente do processo principal caiu de **43,11 MiB para 4,02 MiB**. São medianas locais de 30 execuções por versão. A [comparação dos estilos de ícones](#nerd-fonts-e-emoji) inclui uma nova medição com o seletor de ícones.
+Na comparação direta com a última versão em Python (1.7.0) em terminal de **80 colunas por 24 linhas**, o menu principal aparece em **4,51 ms** contra **119,06 ms** no Python (**26,4× mais rápido**), enquanto a memória residente cai de **43,11 MiB para 4,02 MiB** (**91% menos RAM**). Na abertura de vídeos do YouTube, a nova resolução direta via InnerTube entrega os streams ao `mpv` em **~0,45 s** na API e inicia a reprodução a frio em **~1,0 a 1,7 s** (contra **~8,6 a 9,1 s** quando a extração dependia do `yt-dlp`).
+
+## O que há de novo no Omayt 2.0
+
+A versão 2.0 substitui o cliente original em Python por um binário nativo em Rust (edição 2021, MSRV 1.75) mantendo compatibilidade total com os diretórios `~/.config/omayt`, `~/.cache/omayt` e `~/Videos/omayt`.
+
+### Desempenho e arquitetura nativa
+- **Binário único sem dependências externas de compilação:** escrito apenas com a biblioteca padrão do Rust (`#![forbid(unsafe_code)]`), ThinLTO e strip ativados no perfil `release`. Dispensa interpretador Python em tempo de execução e remove o antigo processo auxiliar `ytdlp_worker.py`.
+- **Inicialização e comandos quase instantâneos:** `--version` caiu de **128,31 ms para 0,71 ms** (**181×**), `--help` de **127,94 ms para 0,72 ms** (**177×**), listagem de 300 resultados salvos de **130,63 ms para 1,27 ms** (**103×**) e abertura da biblioteca local com 300 arquivos de **168,09 ms para 9,55 ms** (**17,6×**).
+- **Redesenho sob demanda no terminal:** em janelas compactas (`80 × 24`), o menu só escreve no PTY quando há tecla pressionada ou mudança de tamanho, reduzindo o tráfego ocioso de **55.622 bytes/s** (Python 1.7.0) para **0 bytes/s**. Conversão civil de datas via leitura direta de TZif (sem invocar `date`) e cálculo próprio de largura de células Unicode/ANSI.
+
+### Carregamento rápido de vídeos e músicas
+- **Resolução direta de streams na InnerTube (`/youtubei/v1/player`):** o Omayt consulta diretamente o cliente `IOS_PRODUCER` via `curl` e obtém os streams MP4 H.264 até 1080p (`itag=137`) e áudio M4A (`itag=140`) em **~440 a 500 ms**, sem iniciar Python, sem baixar a página HTML do vídeo e sem solver JavaScript. Vídeos comuns, clipes VEVO e transmissões ao vivo abrem a frio em **~1,0 a 1,7 s** (e em **~0,45 a 0,8 s** quando já estão em cache). O `yt-dlp` permanece como fallback automático para vídeos restritos e para downloads.
+- **Pré-busca dos 3 primeiros itens e pré-busca ao navegar na lista:** ao carregar uma busca, os três primeiros resultados têm seus streams resolvidos em segundo plano; ao parar o cursor sobre qualquer outro vídeo no `fzf` por mais de **180 ms**, um processo leve em background já prepara e grava a URL no cache antes do `Enter`.
+- **Ajustes de latência e recuperação no MPV:** reprodução com `--hls-bitrate=max` e `--demuxer-lavf-o=http_persistent=1`. O monitor `check_window` vigia o `stderr` do `mpv` quando há `--audio-file` externo; se o YouTube invalidar uma URL assinada antes do vencimento, o Omayt descarta a entrada do cache e reabre automaticamente via `--ytdl=yes`, evitando vídeo mudo.
+- **Indicador interativo de preparação:** se uma resolução demorar mais de 150 ms, o terminal exibe um spinner com cronômetro e permite cancelar na hora com `q`, `Esc` ou `Ctrl+C` restaurando o estado do TTY.
+
+### Áudio em português (original e dublado)
+- **Busca híbrida rápida para vídeos dublados:** quando a interface está em português (`pt`) e o vídeo possui múltiplas trilhas com áudio original estrangeiro, o Omayt consulta o manifesto HLS do cliente `VISIONOS` usando o `visitorData` da sessão, extrai a faixa dublada em português de maior qualidade (`GROUP-ID="234"`, AAC 134 kbps) sem audiodescrição e a combina ao vídeo MP4 1080p em **~3,6 s a frio** (contra **~8,6 s** no fluxo antigo via `yt-dlp`).
+- **Seletor completo no fallback e nos downloads (`yt-dlp` + `mpv`):** prioriza `pt-BR` > `pt` > `pt-*` > `por` sem compressão DRC, ignora faixas de audiodescrição (`desc`), detecta automaticamente `node`, `quickjs` ou `bun` para `--js-runtimes`, usa `youtube:player_client=tv_downgraded,default,-tv_samsung;lang=pt`, alinha o `User-Agent` entre vídeo e áudio externo e passa `--alang=pt-BR,pt-br,pt,por,pt-PT,pt-pt` ao `mpv`.
+
+### Busca e canais na InnerTube
+- **Atalho `Alt+C` para abrir o canal:** em qualquer resultado de busca ou histórico, `Alt+C` abre imediatamente os vídeos do canal usando o `channel_id` já conhecido.
+- **Formatos flexíveis de canal sem falsos positivos:** aceita `@handle` com ou sem barra (`@canal` e `@canal/`), IDs `UC...` de 24 caracteres, `channel/UC...`, `c/Nome/termo`, `user/Nome/termo` e URLs completas de canais do YouTube (com decodificação percentual), distinguindo-os de termos normais com barra como `AC/DC`, `24/7 lofi`, `CI/CD`, `TCP/IP` e `GNU/Linux`.
+- **Correspondência sem acentos e novos renderizadores do YouTube:** `caze tv/` encontra `CazéTV` com prioridade para canais verificados e `@handle` exato. Suporta `lockupViewModel`, `shortsLockupViewModel`, `reelItemRenderer`, `gridVideoRenderer`, `playlistVideoRenderer` e tokens de paginação dentro de `commandExecutorCommand`.
+- **Filtros precisos dentro de canais:** o filtro `views` aciona o chip nativo `"Em alta" / "Popular"` do canal no servidor; o filtro `short` consulta a aba dedicada `/shorts`; canais musicais `"Artista - Topic"` sem aba de vídeos caem automaticamente para a playlist de uploads `VLUU...`; filtros de data (`today`, `week`, `month`, `year`) avaliam datas relativas; lives agendadas/estreias em PT, EN e FR são filtradas e contagens abreviadas (`450 mil`, `1,2 mi`, `12.3K`) são convertidas corretamente para ordenação.
+
+### Prévia Sixel em disco, ícones, Modo Música e Biblioteca
+- **Cache em disco de miniaturas `.sixel`:** cada miniatura convertida para Sixel é gravada por largura do painel em `thumbs_hd` e `library_covers`, reduzindo prévias repetidas de **~57,5 ms para ~2,9 ms** (**20× mais rápido**).
+- **Seletor entre Nerd Fonts e Emoji (`7 → i`):** escolha persistente em `settings.json`, aplicada na hora ao menu, explorador, filtros, biblioteca, prévias e player.
+- **Histórico separado da última busca e edição aprimorada:** abrir o histórico (`3`, `Ctrl+H` ou `-H`) opera em leitura e não sobrescreve `last_list.json`, preservando a busca, o filtro e a página da opção `2`. Caixas de diálogo aceitam `Ctrl+W`, `Alt+Backspace`, `Ctrl+V` e `Backspace` respeitando grafemas Unicode compostos.
+- **Fila contínua no Modo Música e FFT 60 FPS otimizada:** tocar músicas de uma busca no YouTube (`4 · Modo música` ou `Alt+A`) avança automaticamente pela lista e aceita `n` (próxima) e `b` (anterior) no visualizador estéreo de 60 FPS, que pré-calcula fatores twiddle e janela de Hann uma única vez.
+- **Biblioteca local e segurança reforçadas:** indexação incremental por `(inode, tamanho, mtime_ns)` com `ffprobe` paralelo, suporte a symlinks válidos com detecção de ciclo `(dev, ino)`, tolerância a subpastas sem permissão, limpeza de capas órfãs, sanitização de sequências ANSI/OSC vindas de títulos remotos, fallback para diretório temporário privado (`0700`) se `XDG_*` estiver somente leitura e preservação intacta das configurações globais de `mpv` e `yt-dlp`.
 
 ## Compilar e executar
 
@@ -18,7 +50,7 @@ cargo build --release --locked --offline
 
 O projeto requer Rust 1.75 ou posterior, uma sessão Linux com `stty` e `fzf` recente. Com Bash, a interface acompanha os eventos de redimensionamento do terminal. Se o monitor falhar, a interface verifica as dimensões uma vez por segundo.
 
-O Omayt faz buscas, listagem de canais e paginação diretamente na API JSON InnerTube do YouTube em Rust (usando `curl` como transporte HTTPS, sem Python embutido). O `yt-dlp` continua instalado apenas como reserva caso uma busca falhe na API, além de ser usado na resolução de streams/reprodução e downloads. O processo auxiliar Python (`ytdlp_worker.py`) foi removido.
+O Omayt faz buscas, listagem de canais, paginação e resolução direta de streams de vídeo e áudio na API JSON InnerTube do YouTube em Rust (usando `curl` como transporte HTTPS, sem Python embutido). O `yt-dlp` é usado para downloads e permanece como reserva automática caso uma busca ou vídeo restrito exija extração complementar. O antigo processo auxiliar Python (`ytdlp_worker.py`) foi removido.
 
 | Recurso opcional | Ferramentas |
 | --- | --- |
@@ -56,7 +88,7 @@ A opção **2** retoma os resultados da última busca, com o filtro e a paginaç
 | Tela | Atalhos |
 | --- | --- |
 | Busca | Enter abre o item. Ctrl+S pesquisa. Alt+F escolhe o filtro. Alt+M carrega mais 30. Ctrl+F alterna o filtro local. |
-| Resultados | Alt+A toca áudio. Alt+W abre o MPV. Alt+D baixa MP4, MP3 ou M4A. Alt+L copia o link. Ctrl+B abre a biblioteca. Ctrl+H abre o histórico. |
+| Resultados | Alt+A toca áudio. Alt+W abre o MPV. Alt+D baixa MP4, MP3 ou M4A. Alt+C abre o canal. Alt+L copia o link. Ctrl+B abre a biblioteca. Ctrl+H abre o histórico. |
 | Biblioteca | Alt+T alterna a aba. Alt+S ordena. Alt+P toca a partir da seleção. Alt+E edita tags. Alt+R repara capas e metadados. Alt+D exclui com confirmação. Alt+O abre a pasta. |
 | Áudio | Espaço pausa. ← e → avançam ou recuam 5 s. ↑ e ↓ ajustam o volume. `m` silencia. `v` troca o estilo. `n` e `b` navegam na playlist. `q` encerra. |
 
@@ -81,7 +113,7 @@ Abra **4 · Modo música** ou use **Alt+A** em um resultado. O Omayt calcula o e
 
 - A versão Rust usa os mesmos históricos, ajustes de idioma e arquivos de sessão da versão original em `~/.config/omayt` e `~/.cache/omayt`. Respeita `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` e `XDG_STATE_HOME`. Para testar com dados separados, defina essas variáveis antes da execução.
 - Os downloads ficam em `~/Videos/omayt` ou na pasta definida por `OMAYT_DOWNLOAD_DIR`. A biblioteca inclui um nível de subpastas. A edição e o reparo usam FFmpeg e verificam o resultado com ffprobe antes de substituir o arquivo.
-- A interface usa `--lang`, `OMAYT_LANG`, a preferência salva, o idioma do Omarchy ou o locale, nessa ordem. Há traduções em português, francês e inglês. Em português, o seletor de áudio prioriza faixas `pt`, `pt-BR` e `pt-PT` quando disponíveis.
+- A interface usa `--lang`, `OMAYT_LANG`, a preferência salva, o idioma do Omarchy ou o locale, nessa ordem. Há traduções em português, francês e inglês. Em português, o seletor de áudio prioriza faixas dubladas ou originais `pt-BR`, `pt`, `pt-PT` e `por` (ignorando audiodescrição e priorizando faixas sem compressão DRC), habilita automaticamente `node`/`quickjs`/`bun` no `yt-dlp` com `tv_downgraded` e configura `--alang` no MPV.
 - O cache em memória compartilha até 100 URLs temporárias de reprodução e agrupa consultas simultâneas do mesmo vídeo, idioma e modo. O Omayt também mantém um cache em disco por até quatro horas. Streams ao vivo ficam fora dos dois caches.
 - `OMAYT_NO_PREFETCH=1` desliga a busca antecipada de miniaturas e do próximo stream. `OMAYT_DISABLE_DIRECT_RESOLVE=1` delega a resolução ao MPV. Os controles de áudio dependem do socket IPC local do MPV.
 
@@ -183,7 +215,7 @@ Tempos medianos em milissegundos, do início do processo até a saída. **Econom
 
 - **Histórico** executa `--internal-history`. O limite normal de gravação é 100 vídeos. O arquivo sintético de 2.000 itens testa a leitura de um histórico maior.
 - **Lista** executa `--internal-search` sem consulta e formata os resultados que já estão em `last_list.json`. Ao passar de 30 para 2.000 itens, o tempo mediano da 1.8.0 aumentou de 0,860 para 4,047 ms.
-- **Sixel** executa `--internal-preview` com o mesmo JPEG local de 640 × 360 e um painel de 60 × 32. Na primeira conversão o teste remove o arquivo `.sixel` antes de cada amostra. Na repetição o Python reutiliza a imagem codificada. O Rust conserva o JPEG e chama o FFmpeg novamente. Isso ajuda a explicar a queda da vantagem de 4,07× para 2,55×.
+- **Sixel** executa `--internal-preview` com o mesmo JPEG local de 640 × 360 e um painel de 60 × 32. Na primeira conversão o teste remove o arquivo `.sixel` antes de cada amostra. Na série da 1.8.0 acima, apenas o Python reutilizava o `.sixel` salvo em disco; a partir da 2.0, o Rust também grava e reutiliza o `.sixel` por dimensão de painel (~2,9 ms nas repetições).
 - **Biblioteca** executa `-b` com 300 arquivos MP3 sintéticos e metadados em cache. Um substituto do `fzf` consome as linhas e sai. O tempo inclui a montagem do índice e o envio da lista.
 
 ### Evolução do Rust 1.7.0 para o 1.8.0
@@ -270,7 +302,7 @@ Estes valores vêm do código. São limites e políticas de execução, separado
 | [Cache de busca](src/youtube.rs) | Até 20 buscas por 300 s e 2.000 vídeos no índice | A chave considera idioma, filtro, consulta e limite. Um resultado válido em cache evita outra consulta. |
 | [Miniaturas](src/preview.rs) | Até 60 itens antecipados, 6 transferências paralelas | O cliente prioriza a URL da busca, valida o JPEG e publica o arquivo por renomeação. |
 | [Streams](src/player/streams.rs) | Até 100 entradas em memória por sessão | Consultas simultâneas para a mesma chave compartilham o resultado. A remoção prioriza a entrada usada há mais tempo. |
-| [URLs de reprodução](src/player.rs) | Até 4 h, com margem para expiração | O cache descarta transmissões ao vivo e exige mais de 120 s de validade restante. O `yt-dlp` ainda resolve streams e o MPV reproduz a mídia. |
+| [URLs de reprodução](src/player.rs) | Até 4 h, com margem para expiração | O cache descarta transmissões ao vivo e exige mais de 120 s de validade restante. A resolução consulta primeiro `/youtubei/v1/player` (`IOS_PRODUCER` e `VISIONOS` para dublagens PT), recorre ao `yt-dlp` apenas como fallback e entrega a mídia ao MPV. |
 
 ### Áudio e resposta visual
 

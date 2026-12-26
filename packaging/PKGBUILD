@@ -1,13 +1,15 @@
 # Local build from the Rust checkout one directory above this recipe.
-pkgname=omayt-rust
-pkgver=1.8.0
+pkgname=omayt
+pkgver=2.0.0
 pkgrel=1
 pkgdesc='YouTube client for the Omarchy terminal, written in Rust'
 arch=('x86_64' 'aarch64')
+url='https://github.com/sabb4th/omayt'
 license=('MIT')
 options=('!debug')
-provides=("omayt=$pkgver")
-conflicts=('omayt')
+provides=("omayt=$pkgver" "omayt-rust=$pkgver")
+conflicts=('omayt-rust')
+replaces=('omayt-rust')
 depends=('glibc' 'gcc-libs' 'coreutils' 'curl' 'ffmpeg' 'fzf>=0.67.0' 'mpv' 'yt-dlp')
 makedepends=('cargo')
 optdepends=(

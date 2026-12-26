@@ -190,7 +190,15 @@ pub fn atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub fn save(path: &Path, value: &Value) -> io::Result<()> {
-    atomic(path, format!("{value}\n").as_bytes())
+    use std::fmt::Write as _;
+    let hint = match value {
+        Value::Array(items) => items.len().saturating_mul(256).max(64),
+        Value::Object(fields) => fields.len().saturating_mul(256).max(64),
+        _ => 64,
+    };
+    let mut buf = String::with_capacity(hint);
+    let _ = writeln!(buf, "{value}");
+    atomic(path, buf.as_bytes())
 }
 
 fn path_var(var: &str, default: PathBuf) -> PathBuf {
@@ -333,7 +341,16 @@ impl App {
 
     fn set_preference(&self, key: &str, value: &str) -> io::Result<()> {
         let path = self.config.join("settings.json");
-        let mut settings = load(&path);
+        let mut settings = match fs::read(&path) {
+            Ok(bytes) if !bytes.iter().all(u8::is_ascii_whitespace) => match Value::parse(&bytes) {
+                Ok(parsed @ Value::Object(_)) => parsed,
+                _ => {
+                    let _ = atomic(&self.config.join("settings.json.bak"), &bytes);
+                    Value::object()
+                }
+            },
+            _ => Value::object(),
+        };
         settings.set(key, value);
         save(&path, &settings)
     }
@@ -406,10 +423,12 @@ impl App {
     pub fn fix(&self) -> io::Result<()> {
         let base = &self.global_config;
         let yt = base.join("yt-dlp/config");
-        append_missing(
+        upgrade_or_append(
             &yt,
             "-tv_samsung",
-            "--extractor-args \"youtube:player_client=default,-tv_samsung\"",
+            "player_client=default,-tv_samsung",
+            "player_client=tv_downgraded,default,-tv_samsung",
+            "--extractor-args \"youtube:player_client=tv_downgraded,default,-tv_samsung\"",
         )?;
         append_missing(&yt, "vcodec:h264", "-S \"vcodec:h264\"")?;
         append_missing(
@@ -423,12 +442,14 @@ impl App {
         self.streams = Default::default();
         for sub in ["thumbs_hd", "library_covers"] {
             let dir = self.cache.join(sub);
-            if dir.is_symlink() {
+            if dir.is_symlink() || !dir.is_dir() {
                 continue;
             }
             for entry in fs::read_dir(dir)? {
                 let p = entry?.path();
-                if p.extension().is_some_and(|ext| ext == "jpg") {
+                if p.extension()
+                    .is_some_and(|ext| ext == "jpg" || ext == "sixel")
+                {
                     fs::remove_file(p)?;
                 }
             }
@@ -437,6 +458,8 @@ impl App {
             "rust_library_meta.json",
             "stream_url_cache.json",
             "search_cache.json",
+            "channel_cache.json",
+            "videos_db.json",
         ] {
             let path = self.cache.join(file);
             if path.is_file() {
@@ -449,6 +472,32 @@ impl App {
     pub fn message(&self, msg: &str) {
         eprintln!("{}omayt\x1b[0m  {}", self.theme.fg("accent"), clean(msg));
     }
+}
+
+fn upgrade_or_append(
+    path: &Path,
+    key: &str,
+    legacy: &str,
+    modern: &str,
+    line: &str,
+) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let original = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    if original.contains(legacy) && !original.contains(modern) {
+        return atomic(path, original.replace(legacy, modern).as_bytes());
+    }
+    if original.contains(key) {
+        return Ok(());
+    }
+    let mut f = OpenOptions::new().append(true).create(true).open(path)?;
+    if !original.is_empty() && !original.ends_with('\n') {
+        writeln!(f)?;
+    }
+    writeln!(f, "{line}")
 }
 
 fn append_missing(path: &Path, key: &str, line: &str) -> io::Result<()> {

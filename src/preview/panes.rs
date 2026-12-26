@@ -251,7 +251,7 @@ pub fn video(app: &App, id: &str, query: &str, filter: Option<usize>, history: b
         })
         .unwrap_or_default();
     if video == Value::Null {
-        video = load(&app.cache.join("videos_db.json"))[id].clone();
+        video = load(&app.cache.join("videos_db.json")).take(id);
     }
     if video == Value::Null {
         video = obj!("title"=>format!("Video {id}"), "channel"=>"YouTube");
@@ -306,8 +306,13 @@ pub fn video(app: &App, id: &str, query: &str, filter: Option<usize>, history: b
         app.tr("Link   :", "Lien   :", "Link   :"),
         link_icon = app.theme.icons.link
     );
-    println!(" {yellow}{}{RESET} MPV  {magenta}[Alt+A]{RESET} {music_icon} {}  {cyan}[Alt+D]{RESET} {}  {green}[Alt+L]{RESET} {}",
-        app.tr("[Enter]", "[Entrée]", "[Enter]"), app.tr("Audio+Cava", "Audio+Cava", "Áudio+Cava"), app.tr("Download", "Télécharger", "Baixar"), app.tr("Copy link", "Copier lien", "Copiar link"), music_icon = app.theme.icons.music);
+    println!(" {yellow}{}{RESET} MPV  {magenta}[Alt+A]{RESET} {music_icon} {}  {cyan}[Alt+D]{RESET} {}  {green}[Alt+C]{RESET} {}  {green}[Alt+L]{RESET} {}",
+        app.tr("[Enter]", "[Entrée]", "[Enter]"),
+        app.tr("Audio+Cava", "Audio+Cava", "Áudio+Cava"),
+        app.tr("Download", "Télécharger", "Baixar"),
+        app.tr("Channel", "Chaîne", "Canal"),
+        app.tr("Copy link", "Copier lien", "Copiar link"),
+        music_icon = app.theme.icons.music);
 }
 
 fn more(app: &App, pane: &Pane, query: &str) {
@@ -569,6 +574,14 @@ fn search(app: &App, pane: &Pane, query: &str, filter: Option<usize>) {
             "Download video (MP4) or audio (MP3/M4A) to",
             "Télécharger la vidéo (MP4) ou l’audio (MP3/M4A) vers",
             "Baixar o vídeo (MP4) ou o áudio (MP3/M4A) em"
+        )
+    );
+    println!(
+        "   {yellow}Alt+C{RESET}    {}",
+        app.tr(
+            "Open all videos from the selected video’s channel",
+            "Ouvrir toutes les vidéos de la chaîne sélectionnée",
+            "Abrir todos os vídeos do canal do vídeo selecionado"
         )
     );
     println!(

@@ -165,14 +165,17 @@ impl Layout {
         for row in 0..height {
             out.push_str(&padding);
             if stereo && row == half {
-                let cell = "━".repeat(width);
-                write!(
-                    out,
-                    "{}{}{cell}{RESET}{EOL}",
-                    theme.bold_fg("accent"),
-                    format!("{cell} ").repeat(self.count - 1)
-                )
-                .unwrap();
+                out.push_str(&theme.bold_fg("accent"));
+                for col in 0..self.count {
+                    if col != 0 {
+                        out.push(' ');
+                    }
+                    for _ in 0..width {
+                        out.push('━');
+                    }
+                }
+                out.push_str(RESET);
+                out.push_str(EOL);
                 continue;
             }
             let lower = stereo && row > half;

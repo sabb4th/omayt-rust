@@ -9,6 +9,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::thread;
 
 fn valid_thumb_url(url: &str) -> bool {
@@ -199,23 +200,45 @@ pub fn background(app: &App, videos: &[Value]) {
     thread::spawn(move || prefetch_items(&app, &items));
 }
 
+fn valid_sixel(bytes: &[u8]) -> bool {
+    bytes.len() > 16 && bytes.starts_with(b"\x1bPq") && bytes.ends_with(b"\x1b\\\n")
+}
+
+fn sixel_cache_path(path: &Path, tag: &str) -> Option<PathBuf> {
+    let dir_name = path.parent()?.file_name()?.to_str()?;
+    if !matches!(dir_name, "thumbs_hd" | "library_covers") {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    Some(path.with_file_name(format!("{stem}.{tag}.sixel")))
+}
+
+fn sixel_palette() -> &'static [u8] {
+    static PALETTE: OnceLock<Vec<u8>> = OnceLock::new();
+    PALETTE.get_or_init(|| {
+        let mut p = Vec::with_capacity(4096);
+        for c in 0..256 {
+            let _ = write!(
+                p,
+                "#{c};2;{};{};{}",
+                (c >> 5) * 100 / 7,
+                ((c >> 2) & 7) * 100 / 7,
+                (c & 3) * 100 / 3
+            );
+        }
+        p
+    })
+}
+
 // Each sixel holds a column of six bits for one palette entry.
 // Use the same 3/3/2-bit RGB layout as FFmpeg's rgb8.
 fn encode(width: usize, pixels: &[u8]) -> io::Result<Vec<u8>> {
     if width == 0 || width > 1600 || pixels.is_empty() || pixels.len() % width != 0 {
         return Err(io::Error::other("Sixel dimensions"));
     }
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(pixels.len() / 2 + 4096);
     write!(out, "\x1bPq\"1;1;{width};{}", pixels.len() / width)?;
-    for c in 0..256 {
-        write!(
-            out,
-            "#{c};2;{};{};{}",
-            (c >> 5) * 100 / 7,
-            ((c >> 2) & 7) * 100 / 7,
-            (c & 3) * 100 / 3
-        )?;
-    }
+    out.extend_from_slice(sixel_palette());
     let mut masks = vec![0u8; width * 256];
     for (band, rows) in pixels.chunks(width * 6).enumerate() {
         if band > 0 {
@@ -247,7 +270,7 @@ fn encode(width: usize, pixels: &[u8]) -> io::Result<Vec<u8>> {
                     write!(out, "!{count}")?;
                     out.push(code);
                 } else {
-                    out.extend(std::iter::repeat(code).take(count));
+                    out.resize(out.len() + count, code);
                 }
             }
             line.fill(0);
@@ -259,14 +282,31 @@ fn encode(width: usize, pixels: &[u8]) -> io::Result<Vec<u8>> {
 
 pub fn sixel(path: &Path, width: usize, max_height: usize) -> io::Result<()> {
     let width = width.clamp(8, 1280);
+    let cache = sixel_cache_path(path, &format!("fit-{width}x{max_height}"));
+    if let Some(ref file) = cache {
+        if let Ok(bytes) = fs::read(file) {
+            if valid_sixel(&bytes) {
+                return io::stdout().write_all(&bytes);
+            }
+        }
+    }
     let filter = format!("scale={width}:-1:flags=lanczos");
     let pixels = rgb8(path, &filter)?;
     let height = pixels.len() / width;
     if height > max_height && width > 8 {
         let reduced = (width * max_height / height).clamp(8, width - 1);
-        return sixel(path, reduced, usize::MAX);
+        let filter = format!("scale={reduced}:-1:flags=lanczos");
+        let encoded = encode(reduced, &rgb8(path, &filter)?)?;
+        if let Some(ref file) = cache {
+            let _ = atomic(file, &encoded);
+        }
+        return io::stdout().write_all(&encoded);
     }
-    io::stdout().write_all(&encode(width, &pixels)?)
+    let encoded = encode(width, &pixels)?;
+    if let Some(ref file) = cache {
+        let _ = atomic(file, &encoded);
+    }
+    io::stdout().write_all(&encoded)
 }
 
 fn rgb8(path: &Path, filter: &str) -> io::Result<Vec<u8>> {
@@ -296,8 +336,20 @@ fn thumbnail_sixel(path: &Path, max_width: usize, max_height: usize) -> io::Resu
     let width = if width >= 32 { width / 32 * 32 } else { width };
     let height = (width * 9 / 16).max(1);
     let height = if height >= 6 { height / 6 * 6 } else { height };
+    let cache = sixel_cache_path(path, &format!("{width}x{height}"));
+    if let Some(ref file) = cache {
+        if let Ok(bytes) = fs::read(file) {
+            if valid_sixel(&bytes) {
+                return io::stdout().write_all(&bytes);
+            }
+        }
+    }
     let filter = format!("crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale={width}:{height}:flags=lanczos,unsharp=3:3:0.65:3:3:0.0");
-    io::stdout().write_all(&encode(width, &rgb8(path, &filter)?)?)
+    let encoded = encode(width, &rgb8(path, &filter)?)?;
+    if let Some(ref file) = cache {
+        let _ = atomic(file, &encoded);
+    }
+    io::stdout().write_all(&encoded)
 }
 
 fn dimension(var: &str, fallback: usize) -> usize {

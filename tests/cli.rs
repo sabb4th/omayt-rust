@@ -625,3 +625,390 @@ fn history_preserves_search_results_and_pagination() {
     assert!(!h.read("rows").contains("12345678901"));
     assert!(h.run(&["--internal-history"], "").contains("Watched item"));
 }
+
+#[test]
+fn innertube_accent_channel_views_date_filter_and_topic_fallback() {
+    let h = Home::new();
+    h.stub("yt-dlp", r#"touch "$HOME/ytdlp_called"; exit 9"#);
+    h.stub(
+        "curl",
+        r#"url=""
+for arg in "$@"; do url="$arg"; done
+body="$(cat)"
+case "$url" in
+    *youtubei/v1/search*)
+        echo '{"contents":[{"channelRenderer":{"channelId":"UC9999999999999999999999","title":{"simpleText":"CazéTV"},"subscriberCountText":{"simpleText":"@CazeTV"},"navigationEndpoint":{"browseEndpoint":{"canonicalBaseUrl":"/channel/UC9999999999999999999999"}},"ownerBadges":[{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_VERIFIED"}}]}}]}'
+        ;;
+    *youtubei/v1/browse*)
+        case "$body" in
+            *VLUU1111111111111111111111*)
+                echo '{"metadata":{"playlistMetadataRenderer":{"title":"Uploads"}},"contents":[{"playlistVideoRenderer":{"videoId":"77777777777","title":{"simpleText":"Faixa Topic"},"lengthSeconds":"210","videoInfo":{"simpleText":"85 mil visualizações • há 4 dias"}}}]}'
+                ;;
+            *UC1111111111111111111111*)
+                echo '{"metadata":{"channelMetadataRenderer":{"title":"Artista - Topic"}},"contents":{}}'
+                ;;
+            *)
+                echo '{"metadata":{"channelMetadataRenderer":{"title":"CazéTV Oficial"}},"contents":[{"videoRenderer":{"videoId":"11111111111","title":{"simpleText":"Poucas Views"},"lengthText":{"simpleText":"05:00"},"viewCountText":{"simpleText":"450 mil visualizações"},"publishedTimeText":{"simpleText":"há 2 dias"}}},{"videoRenderer":{"videoId":"22222222222","title":{"simpleText":"Muitas Views"},"lengthText":{"simpleText":"08:00"},"viewCountText":{"simpleText":"1,2 mi de visualizações"},"publishedTimeText":{"simpleText":"há 3 horas"}}},{"videoRenderer":{"videoId":"33333333333","title":{"simpleText":"Antigo"},"lengthText":{"simpleText":"04:00"},"viewCountText":{"simpleText":"5 mi de visualizações"},"publishedTimeText":{"simpleText":"há 2 anos"}}}]}'
+                ;;
+        esac
+        ;;
+    *) exit 1 ;;
+esac"#,
+    );
+    // Accent-insensitive channel search + abbreviated Portuguese view sorting.
+    let by_views = h.run(
+        &[
+            "--lang=pt",
+            "--internal-search",
+            "--filter",
+            "views",
+            "caze tv/",
+        ],
+        "",
+    );
+    assert!(by_views.find("Muitas Views").unwrap() < by_views.find("Poucas Views").unwrap());
+    assert!(h
+        .read(".cache/omayt/state.json")
+        .contains("\"channel_title\":\"CazéTV Oficial\""));
+
+    // Relative date filter ("week") excludes the 2-year-old video on InnerTube channels.
+    let by_week = h.run(
+        &[
+            "--lang=pt",
+            "--internal-search",
+            "--filter",
+            "week",
+            "caze tv/",
+        ],
+        "",
+    );
+    assert!(by_week.contains("Muitas Views") && by_week.contains("Poucas Views"));
+    assert!(!by_week.contains("Antigo"));
+
+    // Topic channel without /videos tab automatically falls back to VLUU... uploads playlist.
+    let topic = h.run(
+        &["--lang=pt", "--internal-search", "UC1111111111111111111111"],
+        "",
+    );
+    assert!(topic.contains("Faixa Topic"));
+    assert!(!h.0.join("ytdlp_called").exists());
+}
+
+#[test]
+fn alt_c_opens_selected_video_channel_and_mpv_receives_pt_alang() {
+    let h = Home::new();
+    h.write(
+        ".cache/omayt/last_list.json",
+        r#"[{"id":"12345678901","title":"Vídeo Inicial","channel":"Manual do Mundo","channel_id":"UC4444444444444444444444"}]"#,
+    );
+    h.select("alt-c", "12345678901");
+    h.stub(
+        "curl",
+        r#"body="$(cat)"
+printf '%s\n' "$body" >> "$HOME/browse_calls"
+echo '{"metadata":{"channelMetadataRenderer":{"title":"Manual do Mundo"}},"contents":[{"videoRenderer":{"videoId":"99999999999","title":{"simpleText":"Do Canal"},"lengthText":{"simpleText":"10:00"}}}]}'"#,
+    );
+    h.run(&["--lang=pt", "-t"], "");
+    let calls = h.read("browse_calls");
+    assert_eq!(calls.lines().count(), 1);
+    assert!(calls.contains("UC4444444444444444444444"));
+    assert!(h.read(".cache/omayt/last_list.json").contains("Do Canal"));
+
+    // Verify Portuguese audio playback passes --alang and tv_downgraded client.
+    h.select("enter", "99999999999");
+    h.stub(
+        "yt-dlp",
+        r#"echo "$@" > "$HOME/yt_args"
+echo '{"url":"https://example.org/pt_stream.m3u8"}'"#,
+    );
+    h.stub("mpv", r#"echo "$@" > "$HOME/mpv_args""#);
+    let _ = fs::remove_file(h.0.join("done"));
+    h.run(&["--lang=pt", "-t"], "");
+    let yt_args = h.read("yt_args");
+    assert!(yt_args.contains("tv_downgraded,default,-tv_samsung;lang=pt"));
+    let mpv_args = h.read("mpv_args");
+    assert!(mpv_args.contains("--alang=pt-BR,pt-br,pt,por,pt-PT,pt-pt"));
+}
+
+#[test]
+fn sixel_preview_caches_encoded_thumbnail_on_disk() {
+    let h = Home::new();
+    let thumb = h.0.join(".cache/omayt/thumbs_hd/dQw4w9WgXcQ.jpg");
+    fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+    let status = h
+        .cmd("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360",
+            "-frames:v",
+            "1",
+        ])
+        .arg(&thumb)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    h.write(
+        ".cache/omayt/last_list.json",
+        r#"[{"id":"dQw4w9WgXcQ","title":"Cached Thumb","duration":"01:00"}]"#,
+    );
+    let first = h.run(&["--internal-preview", "dQw4w9WgXcQ"], "");
+    assert!(first.contains("\x1bPq"));
+    let sixels: Vec<_> = fs::read_dir(thumb.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "sixel"))
+        .collect();
+    assert_eq!(sixels.len(), 1);
+    // Stub ffmpeg to fail; second preview must hit the cached .sixel without spawning ffmpeg.
+    h.stub("ffmpeg", "exit 99");
+    let second = h.run(&["--internal-preview", "dQw4w9WgXcQ"], "");
+    assert_eq!(first, second);
+}
+
+#[test]
+fn cli_combined_flags_validation_and_slash_queries() {
+    let h = Home::new();
+    h.stub(
+        "curl",
+        r#"body="$(cat)"
+printf '%s\n' "$body" >> "$HOME/search_bodies"
+echo '{"contents":[{"videoRenderer":{"videoId":"12345678901","title":{"simpleText":"AC/DC Track"},"lengthText":{"simpleText":"03:50"}}}]}'"#,
+    );
+    // "AC/DC" and "24/7 lofi" must go directly to video search, never channel browse.
+    let out = h.run(&["-t", "--filter=views", "AC/DC"], "");
+    let _ = out;
+    let bodies = h.read("search_bodies");
+    assert!(bodies.contains("\"query\":\"AC/DC\""));
+    assert!(bodies.contains("CAMSAhAB"));
+
+    // Invalid short flag and invalid filter name must fail cleanly without querying YouTube.
+    for bad in [&["-x"][..], &["-F", "notafilter", "rust"][..]] {
+        let res = h.cmd(BIN).args(bad).output().unwrap();
+        assert!(!res.status.success(), "{bad:?}");
+    }
+    assert_eq!(h.read("search_bodies").lines().count(), 1);
+}
+
+#[test]
+fn external_audio_failure_retries_with_mpv_ytdl_and_empty_download_cancels() {
+    let h = Home::new();
+    h.write(
+        ".cache/omayt/last_list.json",
+        r#"[{"id":"dQw4w9WgXcQ","title":"Dubbed Video"}]"#,
+    );
+    // 1. Empty Enter on Alt+D must cancel without invoking yt-dlp.
+    h.select("alt-d", "dQw4w9WgXcQ");
+    h.stub("yt-dlp", r#"touch "$HOME/yt_called"; exit 1"#);
+    h.run(&["-t"], "\n");
+    assert!(!h.0.join("yt_called").exists());
+
+    // 2. When mpv fails to open external --audio-file (even exiting 0), omayt evicts cache and retries with --ytdl=yes.
+    let _ = fs::remove_file(h.0.join("done"));
+    h.select("enter", "dQw4w9WgXcQ");
+    h.stub(
+        "yt-dlp",
+        r#"echo '{"requested_formats":[{"url":"https://example.org/vid.mp4","vcodec":"avc1"},{"url":"https://example.org/aud_403.m4a","vcodec":"none","acodec":"aac"}]}'"#,
+    );
+    h.stub(
+        "mpv",
+        r#"echo "$@" >> "$HOME/mpv.log"
+case "$*" in
+    *--no-ytdl*)
+        echo "Can not open external file https://example.org/aud_403.m4a." >&2
+        exit 0
+        ;;
+esac"#,
+    );
+    h.run(&["--lang=pt", "-t"], "");
+    let log = h.read("mpv.log");
+    assert_eq!(log.lines().count(), 2);
+    assert!(log.contains("--ytdl=yes https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert!(!h
+        .read(".cache/omayt/stream_url_cache.json")
+        .contains("aud_403"));
+}
+
+#[test]
+fn library_symlinks_locked_subdirs_and_legacy_ytdlp_upgrade() {
+    let h = Home::new();
+    h.write(
+        ".config/yt-dlp/config",
+        "--extractor-args \"youtube:player_client=default,-tv_samsung\"\n",
+    );
+    h.run(&["--fix-ytdlp"], "");
+    let upgraded = h.read(".config/yt-dlp/config");
+    assert!(upgraded.contains("player_client=tv_downgraded,default,-tv_samsung"));
+    assert_eq!(upgraded.matches("-tv_samsung").count(), 1);
+
+    let real_mp3 = h.0.join("external.mp3");
+    let status = h
+        .cmd("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.2",
+        ])
+        .arg(&real_mp3)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let vids = h.0.join("Videos/omayt");
+    fs::create_dir_all(&vids).unwrap();
+    std::os::unix::fs::symlink(&real_mp3, vids.join("Linked [dQw4w9WgXcQ].mp3")).unwrap();
+    let locked = vids.join("unreadable_sub");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    h.select("alt-l", "L0001");
+    h.stub("wl-copy", "cat > \"$HOME/copied\"");
+    let res = std::panic::catch_unwind(|| h.run(&["-b"], ""));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    res.unwrap();
+    assert!(h.read("copied").contains("dQw4w9WgXcQ"));
+}
+
+#[test]
+fn version_2_0_0_and_direct_innertube_player_fast_path_with_pt_dub_live_and_prefetch() {
+    let h = Home::new();
+    assert_eq!(h.run(&["--version"], ""), "omayt 2.0.0\n");
+    assert!(h.run(&["--lang=pt", "--help"], "").contains("omayt v2.0.0"));
+
+    // Stub yt-dlp to fail on direct fast-path cases so we verify yt-dlp is never spawned.
+    h.stub(
+        "yt-dlp",
+        r#"if grep -q "AgeGate1234" <<EOF
+$*
+EOF
+then
+    echo '{"url":"https://example.org/fallback_agegate.mp4"}'
+    exit 0
+fi
+touch "$HOME/ytdlp_unexpected"
+exit 99"#,
+    );
+    h.stub("mpv", r#"printf '%s\n' "$*" >> "$HOME/mpv_calls""#);
+    h.stub(
+        "curl",
+        r#"url=""
+for arg in "$@"; do url="$arg"; done
+case "$url" in
+    *youtubei/v1/player*)
+        body="$(cat)"
+        printf '%s\n' "$body" >> "$HOME/player_bodies"
+        case "$body" in
+            *VISIONOS*)
+                printf '%s\n' "$*" >> "$HOME/visionos_args"
+                echo '{"playabilityStatus":{"status":"OK"},"streamingData":{"hlsManifestUrl":"https://manifest.example/master_dub.m3u8"}}'
+                ;;
+            *NativePt123*)
+                echo '{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"url":"https://video.example/native1080.mp4?expire=1999999999","mimeType":"video/mp4; codecs=\"avc1.640028\"","height":1080,"bitrate":4000000},{"url":"https://audio.example/native_pt.m4a?expire=1999999999","mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":130000,"audioTrack":{"id":"pt-BR.4","displayName":"Português (BR)","audioIsDefault":true}}]}}'
+                ;;
+            *DubbedEn123*)
+                echo '{"responseContext":{"visitorData":"VD_SESSION_77"},"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"url":"https://video.example/dub1080.mp4?expire=1999999999","mimeType":"video/mp4; codecs=\"avc1.640028\"","height":1080,"bitrate":4200000},{"url":"https://audio.example/orig_en.m4a?expire=1999999999","mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":130000,"audioTrack":{"id":"en-US.4","displayName":"English original","audioIsDefault":true}}]}}'
+                ;;
+            *LiveNow1234*)
+                echo '{"playabilityStatus":{"status":"OK"},"videoDetails":{"isLive":true},"streamingData":{"hlsManifestUrl":"https://manifest.example/live_master.m3u8"}}'
+                ;;
+            *AgeGate1234*)
+                echo '{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age"}}'
+                ;;
+            *) exit 1 ;;
+        esac
+        ;;
+    *master_dub.m3u8*)
+        cat <<'M3U8'
+#EXTM3U
+#EXT-X-MEDIA:URI="https://manifest.example/en_234.m3u8",TYPE=AUDIO,GROUP-ID="234",LANGUAGE="en",NAME="English",DEFAULT=YES
+#EXT-X-MEDIA:URI="https://manifest.example/pt_234/expire/1999999999/index.m3u8",TYPE=AUDIO,GROUP-ID="234",LANGUAGE="pt",NAME="Português - dubbed",DEFAULT=NO
+M3U8
+        ;;
+    *live_master.m3u8*)
+        cat <<'M3U8'
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=4500000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080
+https://manifest.example/live_1080.m3u8
+M3U8
+        ;;
+    *) exit 1 ;;
+esac"#,
+    );
+
+    h.write(
+        ".cache/omayt/last_list.json",
+        r#"[
+            {"id":"NativePt123","title":"Vídeo PT"},
+            {"id":"DubbedEn123","title":"Vídeo Dublado"},
+            {"id":"LiveNow1234","title":"Ao Vivo"},
+            {"id":"AgeGate1234","title":"Restrito"}
+        ]"#,
+    );
+
+    // 1. Native PT direct MP4 resolution via IOS_PRODUCER (no VISIONOS, no yt-dlp).
+    h.select("enter", "NativePt123");
+    h.run(&["--lang=pt", "-t"], "");
+    assert!(!h.0.join("ytdlp_unexpected").exists());
+    assert!(!h.0.join("visionos_args").exists());
+    let mpv1 = h.read("mpv_calls");
+    assert!(mpv1.contains("--no-ytdl"));
+    assert!(mpv1.contains("--hls-bitrate=max"));
+    assert!(mpv1.contains("--demuxer-lavf-o=http_persistent=1"));
+    assert!(mpv1.contains("--audio-file=https://audio.example/native_pt.m4a?expire=1999999999"));
+    assert!(mpv1.contains("https://video.example/native1080.mp4?expire=1999999999"));
+
+    // 2. Foreign multi-audio video in PT UI chains IOS_PRODUCER -> VISIONOS with visitorData and picks PT 234 HLS audio + 1080p MP4 video.
+    let _ = fs::remove_file(h.0.join("done"));
+    h.select("enter", "DubbedEn123");
+    h.run(&["--lang=pt", "-t"], "");
+    assert!(!h.0.join("ytdlp_unexpected").exists());
+    assert!(h.read("visionos_args").contains("VD_SESSION_77"));
+    let mpv2 = h.read("mpv_calls");
+    assert!(
+        mpv2.contains("--audio-file=https://manifest.example/pt_234/expire/1999999999/index.m3u8")
+    );
+    assert!(mpv2.contains("https://video.example/dub1080.mp4?expire=1999999999"));
+
+    // 3. Live stream uses parsed 1080p HLS sub-playlist and is NOT persisted to stream_url_cache.json.
+    let _ = fs::remove_file(h.0.join("done"));
+    h.select("enter", "LiveNow1234");
+    h.run(&["--lang=pt", "-t"], "");
+    assert!(!h.0.join("ytdlp_unexpected").exists());
+    assert!(h
+        .read("mpv_calls")
+        .contains("https://manifest.example/live_1080.m3u8"));
+    assert!(!h
+        .read(".cache/omayt/stream_url_cache.json")
+        .contains("LiveNow1234"));
+
+    // 4. Age-gated video on IOS_PRODUCER falls back cleanly to yt-dlp.
+    let _ = fs::remove_file(h.0.join("done"));
+    h.select("enter", "AgeGate1234");
+    h.run(&["--lang=pt", "-t"], "");
+    assert!(h
+        .read("mpv_calls")
+        .contains("https://example.org/fallback_agegate.mp4"));
+
+    // 5. Debounced hover prefetch populates stream_url_cache.json when OMAYT_NO_PREFETCH is unset.
+    let _ = fs::remove_file(h.0.join(".cache/omayt/stream_url_cache.json"));
+    let mut cmd = h.cmd(BIN);
+    cmd.env_remove("OMAYT_NO_PREFETCH").args([
+        "--lang=pt",
+        "--internal-preview",
+        "--prefetch-video",
+        "--filter",
+        "all",
+        "NativePt123",
+    ]);
+    assert!(cmd.output().unwrap().status.success());
+    std::thread::sleep(std::time::Duration::from_millis(320));
+    assert!(h
+        .read(".cache/omayt/stream_url_cache.json")
+        .contains("native1080.mp4"));
+}

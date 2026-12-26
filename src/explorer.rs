@@ -310,28 +310,35 @@ fn choose_filter(app: &App, current: usize) -> io::Result<Option<usize>> {
         .filter(|i| *i < FILTERS.len()))
 }
 
-fn act(app: &App, items: &[Value], idx: usize, key: &str, music: bool) -> io::Result<()> {
+fn act(app: &App, items: &[Value], idx: usize, key: &str, music: bool) -> io::Result<usize> {
     let video = &items[idx];
     let url = watch_url(video["id"].text());
     match key {
-        "alt-l" => copy(app, &url),
-        "alt-d" => {
-            media::download(app, &url)?;
-            pause();
-            Ok(())
+        "alt-l" => {
+            copy(app, &url)?;
+            Ok(idx)
         }
-        _ => player::remote(
-            app,
-            video,
-            key == "alt-a" || (music && key != "alt-w"),
-            items.get(idx + 1),
-        ),
+        "alt-d" => {
+            if media::download(app, &url)? {
+                pause();
+            }
+            Ok(idx)
+        }
+        _ => {
+            let audio = key == "alt-a" || (music && key != "alt-w");
+            if audio {
+                player::remote_playlist(app, items, idx)
+            } else {
+                player::remote(app, video, false, items.get(idx + 1))?;
+                Ok(idx)
+            }
+        }
     }
 }
 
 fn search_status(app: &App, query: &str, filter: usize) {
     let mut message = match youtube::channel_query(query) {
-        Some((channel, "")) => app
+        Some((channel, term)) if term.is_empty() => app
             .tr(
                 &format!("Loading videos from channel “{channel}”"),
                 &format!("Chargement des vidéos de la chaîne « {channel} »"),
@@ -432,6 +439,7 @@ fn browse(
         list
     };
     preview::background(app, &videos);
+    player::prefetch_first(app, &videos, music);
     let mut position = if videos.is_empty() { 1 } else { 2 };
     loop {
         let picker = Picker {
@@ -439,15 +447,21 @@ fn browse(
             header: &search.header(app, music, more, from_menu),
             position,
             search: true,
-            keys: "enter,ctrl-s,alt-f,ctrl-o,alt-m,ctrl-e,ctrl-h,ctrl-b,alt-a,alt-w,alt-d,alt-l",
+            keys:
+                "enter,ctrl-s,alt-f,ctrl-o,alt-m,ctrl-e,ctrl-h,ctrl-b,alt-a,alt-w,alt-d,alt-l,alt-c",
             prompt: app.tr(
                 "Search YouTube",
                 "Rechercher sur YouTube",
                 "Buscar no YouTube",
             ),
             preview: &format!(
-                "--internal-preview {}--filter {} {{1}} {{q}}",
+                "--internal-preview {}{}--filter {} {{1}} {{q}}",
                 if search.history { "--history " } else { "" },
+                if music {
+                    "--prefetch-audio "
+                } else {
+                    "--prefetch-video "
+                },
                 FILTERS[search.filter]
             ),
         };
@@ -497,13 +511,37 @@ fn browse(
             }
             "alt-m" | "ctrl-e" => paginate = true,
             "ctrl-s" => {}
+            "alt-c" if valid_id(&choice.id) => {
+                let Some(video) = videos.iter().find(|v| v["id"].text() == choice.id) else {
+                    continue;
+                };
+                let cid = video["channel_id"].text().trim();
+                let cname = video["channel"].text().trim();
+                typed = if youtube::valid_channel_id(cid) {
+                    if !cname.is_empty() && !cname.contains('/') {
+                        youtube::cache_channel(app, cname, cid, cname);
+                        format!("{cname}/")
+                    } else {
+                        format!("{cid}/")
+                    }
+                } else if !cname.is_empty() && cname != "YouTube" && !cname.contains('/') {
+                    format!("{cname}/")
+                } else {
+                    continue;
+                };
+                next_filter = 0;
+            }
             _ if choice.id == "__MORE__" => paginate = true,
             _ if valid_id(&choice.id) => {
                 if let Some(i) = videos.iter().position(|v| v["id"].text() == choice.id) {
                     position = i + 2;
-                    if let Err(e) = act(app, &videos, i, key, music) {
-                        app.message(&e.to_string());
-                        pause();
+                    match act(app, &videos, i, key, music) {
+                        Ok(last_idx) => position = last_idx + 2,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(e) => {
+                            app.message(&e.to_string());
+                            pause();
+                        }
                     }
                 }
                 continue;
@@ -565,6 +603,9 @@ fn browse(
                 more = list.len() > old.len();
                 position = (old.len() + 2).min(list.len() + 1);
                 preview::background(app, &list[old.len()..]);
+                if old.is_empty() {
+                    player::prefetch_first(app, &list, music);
+                }
                 videos = list;
                 search = Search::new(&typed, next_filter, &load(&state_path));
                 search.end = paginate && !more;

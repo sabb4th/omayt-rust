@@ -4,6 +4,7 @@ use crate::player::{format_for, AUDIO};
 use crate::preview::thumbnail;
 use crate::terminal::{check, clean, input};
 use crate::youtube::{self, extract_id, valid_id, watch_url};
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -25,9 +26,21 @@ pub fn kind(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn scan_dir(dir: &Path, recurse: bool, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
+fn scan_dir(
+    dir: &Path,
+    recurse: bool,
+    visited_dirs: &mut HashSet<(u64, u64)>,
+    files: &mut Vec<PathBuf>,
+) {
+    if let Ok(meta) = fs::metadata(dir) {
+        if !visited_dirs.insert((meta.dev(), meta.ino())) {
+            return;
+        }
+    }
+    let Ok(iter) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in iter.flatten() {
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
@@ -36,21 +49,27 @@ fn scan_dir(dir: &Path, recurse: bool, files: &mut Vec<PathBuf>) -> io::Result<(
         if name.starts_with('.') || name.contains(".omayt_tmp") || name.contains(".part.") {
             continue;
         }
-        let ty = entry.file_type()?;
-        if ty.is_dir() && recurse {
-            scan_dir(&path, false, files)?;
-        }
-        if ty.is_file() && kind(&path).is_some() {
+        // Follow valid symlinks and ignore broken symlinks or permission errors on individual entries.
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() && recurse {
+            scan_dir(&path, false, visited_dirs, files);
+        } else if meta.is_file() && kind(&path).is_some() {
             files.push(path);
         }
     }
-    Ok(())
 }
 
 pub fn files(app: &App) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     if app.downloads.is_dir() {
-        scan_dir(&app.downloads.canonicalize()?, true, &mut files)?;
+        let root = app
+            .downloads
+            .canonicalize()
+            .unwrap_or_else(|_| app.downloads.clone());
+        let mut visited = HashSet::new();
+        scan_dir(&root, true, &mut visited, &mut files);
     }
     Ok(files)
 }
@@ -171,7 +190,9 @@ pub fn entries(app: &App) -> io::Result<Vec<Value>> {
     let mut entries = Vec::new();
     let mut pending = Vec::new();
     for path in files(app)? {
-        let stat = path.metadata()?;
+        let Ok(stat) = path.metadata() else {
+            continue;
+        };
         let key = path.to_string_lossy();
         let cached = &cache[key.as_ref()];
         if cached["signature"].text() == signature(&stat)
@@ -196,13 +217,42 @@ pub fn entries(app: &App) -> io::Result<Vec<Value>> {
             }
         });
     }
+    let mut active_sigs = HashSet::with_capacity(entries.len());
     for entry in &entries {
+        active_sigs.insert(entry["signature"].text().to_string());
         updated.set(entry["path"].text(), entry.clone());
     }
     if cache != updated {
         save(&cache_path, &updated)?;
+        prune_library_covers(&app.cache.join("library_covers"), &active_sigs);
     }
     Ok(entries)
+}
+
+fn prune_library_covers(covers_dir: &Path, active_sigs: &HashSet<String>) {
+    if covers_dir.is_symlink() || !covers_dir.is_dir() {
+        return;
+    }
+    let Ok(iter) = fs::read_dir(covers_dir) else {
+        return;
+    };
+    for entry in iter.flatten() {
+        let p = entry.path();
+        let Some(ext) = p.extension().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !matches!(ext, "jpg" | "sixel") {
+            continue;
+        }
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        // Sixel cache files have stem "{signature}.{tag}"; JPEG covers have stem "{signature}".
+        let base_sig = stem.split('.').next().unwrap_or(stem);
+        if !active_sigs.contains(base_sig) {
+            let _ = fs::remove_file(p);
+        }
+    }
 }
 
 pub fn cover(app: &App, entry: &Value) -> Option<PathBuf> {
@@ -427,21 +477,21 @@ pub fn repair(app: &App, item: &Value) -> io::Result<()> {
     )
 }
 
-pub fn download(app: &App, url: &str) -> io::Result<()> {
+pub fn download(app: &App, url: &str) -> io::Result<bool> {
     println!(
         "{}  ·  {}",
         app.tr("Download", "Télécharger", "Baixar"),
         clean(&app.downloads.to_string_lossy())
     );
     let choice = input("[1] MP4 · 1080p   [2] MP3 · V0   [3] M4A · AAC   [q] ↩")?;
-    if !matches!(choice.as_str(), "" | "1" | "2" | "3") {
-        return Ok(());
+    if !matches!(choice.as_str(), "1" | "2" | "3") {
+        return Ok(false);
     }
     fs::create_dir_all(&app.downloads)?;
     let dir = app.downloads.canonicalize()?;
     let record = Temporary(app.cache.join(format!("download-{}.txt", unique())));
     let mut cmd = youtube::yt(app);
-    cmd.args(["--no-playlist", "-P"])
+    cmd.args(["--no-playlist", "--trim-filenames", "200", "-P"])
         .arg(&dir)
         .args([
             "-o",
@@ -500,7 +550,7 @@ pub fn download(app: &App, url: &str) -> io::Result<()> {
         "Téléchargement terminé",
         "Download concluído",
     ));
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -223,7 +224,11 @@ impl Theme {
 }
 
 pub fn installed(name: &str) -> bool {
-    env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|p| p.join(name).is_file())
+    env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|p| {
+        p.join(name)
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
+    })
 }
 
 pub fn input(prompt: &str) -> io::Result<String> {

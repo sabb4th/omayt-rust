@@ -1,4 +1,4 @@
-omayt v1.8.0 (Rust) — Omarchy YouTube TUI (Menu interativo + Sixel HD + VA-API + Cava)
+omayt v2.0.0 (Rust) — Omarchy YouTube TUI (Menu interativo + Sixel HD + VA-API + Cava)
 
   Ícones do menu (7 → i)       Alterna entre Nerd Fonts e Emoji
 
@@ -24,6 +24,7 @@ ATALHOS NA TUI:
   Alt+A                        Ouvir só o áudio com um VISUALIZADOR DE ESPECTRO CAVA animado!
   Alt+W                        Forçar a abertura na janela do MPV (útil no modo música)
   Alt+D                        Baixar vídeo (MP4) ou áudio (MP3/M4A) com capa e metadados em ~/Videos/omayt
+  Alt+C                        Abrir todos os vídeos do canal do vídeo selecionado
   Alt+L                        Copiar o link do vídeo para a área de transferência (wl-copy)
   Ctrl+B                       Abrir a Biblioteca de downloads (vídeos e músicas)
   Ctrl+H                       Ver o histórico de vídeos assistidos

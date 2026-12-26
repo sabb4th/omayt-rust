@@ -138,7 +138,7 @@ fn play_link(app: &App, raw: &str, mode: usize) -> io::Result<()> {
         return Err(io::Error::other("URL"));
     }
     if mode == 2 {
-        return media::download(app, &url);
+        return media::download(app, &url).map(|_| ());
     }
     let mut video = load(&app.cache.join("videos_db.json"))[id].clone();
     if !id.is_empty() && video == Value::Null {

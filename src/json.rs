@@ -232,16 +232,21 @@ impl Parser<'_> {
         if !self.eat("\"") {
             return Err(invalid());
         }
-        let mut out = String::new();
+        // Fast path: most JSON keys and values contain no escape sequences.
+        let first = self
+            .0
+            .bytes()
+            .position(|b| b == b'"' || b == b'\\' || b < b' ')
+            .ok_or_else(invalid)?;
+        if self.0.as_bytes()[first] == b'"' {
+            let out = self.0[..first].to_owned();
+            self.0 = &self.0[first + 1..];
+            return Ok(out);
+        }
+        let mut out = String::with_capacity(first + 16);
+        out.push_str(&self.0[..first]);
+        self.0 = &self.0[first..];
         loop {
-            // Byte scan: the delimiters are ASCII, so the index is a char boundary.
-            let n = self
-                .0
-                .bytes()
-                .position(|b| b == b'"' || b == b'\\' || b < b' ')
-                .ok_or_else(invalid)?;
-            out.push_str(&self.0[..n]);
-            self.0 = &self.0[n..];
             if self.eat("\"") {
                 return Ok(out);
             }
@@ -273,6 +278,14 @@ impl Parser<'_> {
                 }
                 _ => return Err(invalid()),
             });
+            // Byte scan: the delimiters are ASCII, so the index is a char boundary.
+            let n = self
+                .0
+                .bytes()
+                .position(|b| b == b'"' || b == b'\\' || b < b' ')
+                .ok_or_else(invalid)?;
+            out.push_str(&self.0[..n]);
+            self.0 = &self.0[n..];
         }
     }
 
