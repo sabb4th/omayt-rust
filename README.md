@@ -106,23 +106,58 @@ omayt --fix-ytdlp                      # apply global yt-dlp & mpv VA-API config
 
 ## 🆕 What's new in v2.0.0
 
-Version 2.0 is a complete rewrite of `omayt` from Python to native **Rust** (2021 edition, MSRV 1.75, `#![forbid(unsafe_code)]`, zero external crates, offline build), keeping 100% compatibility with your existing history, settings and downloads.
+Version 2.0 replaces the previous Python implementation with a native executable written in Rust (2021 edition, MSRV 1.75), compiled offline using only the Rust standard library (`#![forbid(unsafe_code)]`, zero external crates). This release takes over the entire project while preserving full read/write compatibility with existing files in `~/.config/omayt`, `~/.cache/omayt` and `~/Videos/omayt`.
 
-- **26× faster startup & 91% less RAM:** Main menu first-frame latency dropped from **119.06 ms** in Python 1.7.0 to **4.51 ms** in `80 × 24`, while resident memory dropped from **43.11 MiB to 4.02 MiB**. `--version` runs in **0.71 ms** (**181×** faster), formatting 300 cached videos takes **1.27 ms** (**103×** faster), opening a 300-track local library takes **9.55 ms** (**17.6×** faster), and compact menus emit **0 idle bytes/s** when stationary.
-- **Sub-second direct stream resolution & instant video loading:** `omayt` now queries YouTube's `/youtubei/v1/player` (`IOS_PRODUCER`) directly in Rust, resolving 1080p H.264 MP4 + M4A audio in **~440–500 ms** without spawning Python, downloading the HTML watch page, or running a JS solver. Regular videos, VEVO music videos and live streams open cold in `mpv` in **~1.0–1.7 s** (and **~0.45–0.8 s** from cache), compared to **~8.6–9.1 s** via `yt-dlp`. Top 3 search results are prefetched automatically, and pausing on any row in `fzf` for **180 ms** prefetches its stream in the background before you press `Enter`. `yt-dlp` remains as an automatic fallback for restricted videos and downloads.
-- **Portuguese original & dubbed audio priority:** When the UI language is Portuguese (`pt`), foreign multi-audio videos automatically query the `VISIONOS` HLS manifest using session `visitorData` to pair the highest-quality Portuguese dubbed track (`GROUP-ID="234"`, 134 kbps AAC, excluding blind audio description) with 1080p MP4 video in **~3.6 s cold** (vs **~8.6 s** in `yt-dlp`), while `yt-dlp` fallback/downloads prioritize `pt-BR` > `pt` > `pt-*` > `por` non-DRC tracks with `tv_downgraded` and `--alang` in `mpv`.
-- **Direct InnerTube search & richer channel navigation:** Removes `ytdlp_worker.py` and queries InnerTube directly for search, channels and `+30` continuations. Adds **`Alt+C`** to open the selected video's channel, accent-insensitive channel matching (`caze tv/` → `CazéTV`), `@handle` with or without `/`, `UC...` IDs, full YouTube channel URLs (without false positives on queries like `AC/DC` or `24/7 lofi`), native channel `"Popular"` chip sorting on `views`, `/shorts` tab support, `Artist - Topic` `VLUU...` uploads fallback, and PT/EN/FR abbreviated view-count parsing.
-- **On-disk `.sixel` cache, icon styles & UX upgrades:** Cached `.sixel` thumbnails cut repeat previews from **~57.5 ms to ~2.9 ms** (**20×** faster); persistent **Nerd Fonts / Emoji** switcher in `[7] Settings → i`; independent watch history that never overwrites your last search (`[2] Resume last search`); continuous YouTube queue in Music Mode (`n`/`b`); interactive stream spinner with `q`/`Esc` cancel; and incremental `(inode, size, mtime_ns)` local library indexing with parallel `ffprobe` batches.
+### Technical rationale for the rewrite
 
-### v1.7.0
+In an `fzf`-driven terminal interface, moving the selection spawns a preview subprocess, changing a filter rebuilds the result list and the audio player runs continuous stereo spectral analysis at 60 Hz. Under the Python architecture, two structural bottlenecks limited responsiveness. First, every short command or preview invocation paid the fixed startup cost of the CPython interpreter (~120 ms and ~43 MiB of resident memory). Second, relying solely on `yt-dlp` for channel browsing and stream extraction meant loading the Python extractor suite, downloading the HTML watch page, running an external JavaScript solver and negotiating player clients before `mpv` could even start, which required 8.6 s to 9.1 s on cold playback.
 
-- The installer and Arch package add **Omayt** to the applications menu and open it in a terminal.
-- On Omarchy, the **Papercraft** and **Arcade** icons use the active theme's colors. The script refreshes them during installation. The Arch package applies the selected style at the next Omarchy icon refresh. A default color icon is included.
+Migrating to Rust removes both constraints. The compiled binary starts in under a millisecond for local operations and embeds a native HTTP/JSON client for YouTube's InnerTube API (using `curl` for TLS transport), taking over video search, channel browsing, pagination and primary stream resolution. The `ytdlp_worker.py` helper process has been removed; `yt-dlp` remains installed only for media downloads and as an automatic fallback for age-gated or regionally restricted videos.
 
-### v1.6.9
+### Startup latency, memory footprint and terminal I/O
 
-- **Fixed HTTP 403 in Music Mode:** Removed the `ios`/`android` mobile-client shortcut that returned 403 Forbidden audio URLs on VEVO/music videos; in-process resolution now uses `default,-tv_samsung` directly and bumps the stream cache version (`v: 2`) to automatically ignore stale entries.
-- **Keeps all v1.6.8 speedups:** In-process `yt_dlp` resolution (`--no-ytdl` in `mpv`), stream URL caching, background prefetch of the next item, cached Chrome cookies, IPv4, and low-latency `mpv` buffering.
+In local Linux benchmarks (p50 medians across 30 cold-process runs per scenario, with 100 history entries and 300 cached search results), operational overhead dropped across wall time, resident memory (RSS) and pseudoterminal (PTY) traffic:
+
+| Measured metric | Python 1.7.0 | Rust 2.0.0 | Speedup / delta |
+| :--- | ---: | ---: | ---: |
+| Main menu first frame (`80 × 24`, p50) | 119.06 ms | 4.51 ms | 26.4× faster |
+| Main process resident memory (RSS) | 43.11 MiB | 4.02 MiB | -90.7% RAM |
+| Short CLI command (`omayt --version`, p50) | 128.31 ms | 0.71 ms | 181.1× faster |
+| Cached list formatting (300 videos, p50) | 130.63 ms | 1.27 ms | 103.0× faster |
+| Local library startup (300 tracks, p50) | 168.09 ms | 9.55 ms | 17.6× faster |
+| Repeat Sixel preview (`60 × 32` pane) | 131.10 ms | 2.86 ms | 45.8× faster |
+| Idle PTY output (`80 × 24`, 1 s stationary) | 55,622 B/s | 0 B/s | Event-driven redraw |
+| Cold regular video startup into `mpv` | ~8.6 to 9.1 s | ~1.0 to 1.7 s | ~5× to 8× faster |
+
+In compact windows (`80 × 24`), the event loop blocks until keyboard input or a terminal resize arrives, avoiding redundant frame writes to the terminal emulator. Unix timestamps are converted to local civil dates by parsing system TZif tables directly (without spawning `date`), and column width calculation handles ANSI escapes, combining marks and wide glyphs natively.
+
+### Direct stream resolution and video loading speed
+
+When opening a video or music track, `omayt` queries `/youtubei/v1/player` directly using the `IOS_PRODUCER` profile in Rust. This request yields direct 1080p H.264 MP4 video (`itag=137`) and AAC M4A audio (`itag=140`) URLs in roughly 440 to 500 ms, without fetching the HTML watch page or invoking a JavaScript solver. Regular videos, VEVO music videos (free of HTTP 403 errors) and live streams begin playing in `mpv` within 1.0 s to 1.7 s cold, or 0.45 s to 0.8 s when served from the session cache.
+
+Two background prefetch mechanisms further cut perceived latency during interactive browsing. As soon as a search completes, a background worker resolves streams for the top three results. As you move through the remaining items in `fzf`, resting the cursor on any entry for more than 180 ms (a debounce window that suppresses requests during rapid scrolling) spawns a lightweight background helper that resolves and records the stream URL in `stream_url_cache.json` before you press `Enter` or `Alt+A`.
+
+At playback time, `mpv` runs with `--hls-bitrate=max` and `--demuxer-lavf-o=http_persistent=1` to reuse HTTP connections and lock onto the highest available HLS rendition immediately. When playing an external audio stream (`--audio-file`), `check_window` monitors `mpv` error output: if a signed URL expires prematurely, the stale cache entry is evicted and playback retries automatically via `--ytdl=yes`, preventing silent video playback. Whenever stream extraction exceeds 150 ms, an interactive terminal spinner displays elapsed time and accepts immediate cancellation via `q`, `Esc` or `Ctrl+C` while restoring TTY state cleanly.
+
+### Original and dubbed Portuguese audio selection
+
+When the interface language is set to Portuguese (`pt`), track selection distinguishes three cases from the API metadata. Videos recorded originally in Portuguese and single-track videos play directly from the `IOS_PRODUCER` MP4/M4A streams without extra round trips. Foreign videos carrying multiple audio tracks reuse the session `visitorData` to query the `VISIONOS` HLS manifest, select the highest-bitrate Portuguese dubbed rendition (`GROUP-ID="234"`, 134 kbps AAC), exclude blind audio-description tracks (`desc`) and pair that audio with 1080p MP4 video in roughly 3.6 s cold, down from ~8.6 s under `yt-dlp`.
+
+For media downloads (`Alt+D`) and `yt-dlp` fallback invocations, the format selector enforces the hierarchy `pt-BR`, `pt`, regional `pt-*` variants and ISO `por`, preferring tracks without Dynamic Range Compression (DRC) and excluding audio description. The binary detects installed `node`, `quickjs` or `bun` executables automatically for `--js-runtimes`, configures `youtube:player_client=tv_downgraded,default,-tv_samsung;lang=pt`, matches `User-Agent` headers across video and external audio streams and passes `--alang=pt-BR,pt-br,pt,por,pt-PT,pt-pt` to `mpv`.
+
+### InnerTube search and channel navigation
+
+Video search, channel browsing and incremental +30 pagination (`Alt+M`, using `continuation` tokens and `X-Goog-Visitor-Id` headers) run directly against the InnerTube API. In both search results and watch history, the new `Alt+C` shortcut opens all videos from the selected item's channel using its cached `channel_id`.
+
+The query parser accepts `@handle` with or without a trailing slash (`@channel` and `@channel/`), 24-character `UC...` identifiers, `channel/UC...`, `c/Name/term`, `user/Name/term` paths and full percent-encoded YouTube channel URLs, while keeping ordinary slash queries (such as `AC/DC`, `24/7 lofi`, `CI/CD`, `TCP/IP` and `GNU/Linux`) routed to standard video search. Channel name lookup performs accent-insensitive folding (`caze tv/` matches `CazéTV`) and breaks ties using verification badges and exact `@handle` matches.
+
+The JSON parser covers current YouTube response schemas (`lockupViewModel`, `shortsLockupViewModel`, `reelItemRenderer`, `gridVideoRenderer`, `playlistVideoRenderer` and continuations nested inside `commandExecutorCommand`). Inside channels, the `views` filter triggers YouTube's server-side `"Popular"` sort chip, the `short` filter queries the dedicated `/shorts` tab, auto-generated `"Artist - Topic"` channels without a videos tab fall back automatically to their `VLUU...` uploads playlist, upcoming scheduled streams/premieres in English, Portuguese and French are filtered out and abbreviated view counts (`450 mil`, `1,2 mi`, `12.3K`) are parsed into exact integers for sorting.
+
+### Graphics preview, music mode and library indexing
+
+Encoded Sixel thumbnails are now cached on disk per pane width under `thumbs_hd` and `library_covers`; revisiting a video skips FFmpeg re-encoding and cuts thumbnail rendering from 57.5 ms to 2.86 ms (20× faster than uncached Sixel conversion). In `[7] Settings & Diagnostics`, pressing `i` persistently toggles between **Nerd Fonts** and **Emoji** icon sets across every screen. Watch history (`[3]`, `Ctrl+H` or `-H`) now operates strictly read-only without overwriting `last_list.json`, preserving your query, active filter and pagination in `[2] Resume last search`. Input dialogs support word deletion (`Ctrl+W` and `Alt+Backspace`), clipboard paste (`Ctrl+V`) and grapheme-safe Unicode `Backspace`.
+
+In music mode (`[4]` or `Alt+A`), the native Rust Radix-2 stereo FFT precomputes Hann window coefficients and twiddle factors once to sustain 60 frames per second without requiring the external `cava` binary, and now supports continuous queue playback with next/previous track navigation (`n` and `b`) directly on YouTube search results. In the local library (`~/Videos/omayt`), incremental indexing validates files by `(inode, size, mtime_ns)`, runs `ffprobe` in parallel batches only on new or modified files, follows valid symlinks with `(dev, ino)` cycle protection, tolerates unreadable subdirectories and prunes orphaned cover art. All remote strings strip ANSI/OSC terminal control sequences, read-only `XDG_*` environments fall back automatically to a private (`0700`) temporary directory and normal execution leaves global `~/.config/mpv/mpv.conf` and `~/.config/yt-dlp/config` files untouched.
 
 ---
 
